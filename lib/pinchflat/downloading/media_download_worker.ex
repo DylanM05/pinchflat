@@ -40,6 +40,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   Options:
     - `force`: force download even if the source is set to not download media. Fully
       re-downloads media, including the video
+    - `repair`: fetch sidecars for an existing video without downloading the video again
     - `quality_upgrade?`: re-downloads media, including the video. Does not force download
       if the source is set to not download media
 
@@ -52,9 +53,12 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
 
     media_item = fetch_and_run_prevent_download_user_script(media_item_id)
 
-    if should_download_media?(media_item, should_force, is_quality_upgrade) do
+    repair = Map.get(args, "repair", false)
+
+    if should_download_media?(media_item, should_force, is_quality_upgrade || repair) &&
+         (!repair || (media_item.media_filepath && File.regular?(media_item.media_filepath))) do
       Progress.track(job_id, fn ->
-        download_media_and_schedule_jobs(media_item, is_quality_upgrade, should_force)
+        download_media_and_schedule_jobs(media_item, is_quality_upgrade, should_force, repair)
       end)
     else
       :ok
@@ -64,16 +68,14 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
     Ecto.StaleEntryError -> Logger.info("#{__MODULE__} discarded: media item #{media_item_id} stale")
   end
 
-  # If this is a quality upgrade, only check if the source is set to download media
-  # or that the media item's download hasn't been prevented
-  defp should_download_media?(media_item, should_force, true = _is_quality_upgrade) do
+  # Repairs and upgrades target existing files, so they bypass the pending check.
+  defp should_download_media?(media_item, should_force, true) do
     source = media_item.source
     excluded = source.skip_members_only && media_item.availability == "subscriber_only"
     (source.download_media && !media_item.prevent_download && !excluded) || should_force
   end
 
-  # If it's not a quality upgrade, additionally check if the media item is pending download
-  defp should_download_media?(media_item, should_force, _is_quality_upgrade) do
+  defp should_download_media?(media_item, should_force, false) do
     source = media_item.source
     is_pending = Media.pending_download?(media_item)
 
@@ -94,11 +96,14 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
     Repo.preload(media_item, :source)
   end
 
-  defp download_media_and_schedule_jobs(media_item, is_quality_upgrade, should_force) do
+  defp download_media_and_schedule_jobs(media_item, is_quality_upgrade, should_force, repair) do
     overwrite_behaviour = if should_force || is_quality_upgrade, do: :force_overwrites, else: :no_force_overwrites
-    override_opts = [overwrite_behaviour: overwrite_behaviour, force: should_force]
+    override_opts = [overwrite_behaviour: overwrite_behaviour, force: should_force, repair: repair]
 
     case MediaDownloader.download_for_media_item(media_item, override_opts) do
+      {:ok, _} when repair ->
+        :ok
+
       {:ok, downloaded_media_item} ->
         {:ok, updated_media_item} =
           Media.update_media_item(downloaded_media_item, %{

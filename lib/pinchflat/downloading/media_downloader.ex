@@ -105,8 +105,12 @@ defmodule Pinchflat.Downloading.MediaDownloader do
         {:skipped, :members_only}
 
       {:ok, parsed_json} ->
-        metadata = StagedDownload.publish!(parsed_json, opts)
-        update_media_item_from_parsed_json(media_with_preloads, metadata, use_cookies)
+        if opts[:repair] do
+          update_sidecars(media_with_preloads, parsed_json)
+        else
+          metadata = StagedDownload.publish!(parsed_json, opts)
+          update_media_item_from_parsed_json(media_with_preloads, metadata, use_cookies)
+        end
 
       {:error, :unsuitable_for_download} ->
         message =
@@ -119,7 +123,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
       {:error, message, _exit_code} ->
         Logger.error("yt-dlp download error for media item ##{media_with_preloads.id}: #{inspect(message)}")
 
-        if String.contains?(to_string(message), recoverable_errors()) do
+        if !opts[:repair] && String.contains?(to_string(message), recoverable_errors()) do
           attempt_recovery_from_error(media_with_preloads, output_filepath, message, use_cookies, opts)
         else
           {:error, :download_failed, message}
@@ -150,6 +154,19 @@ defmodule Pinchflat.Downloading.MediaDownloader do
 
         {:error, :unrecoverable, error_message}
     end
+  end
+
+  defp update_sidecars(item, json) do
+    json = Map.put(json, "filepath", item.media_filepath)
+    attrs = MetadataParser.parse_for_media_item(json)
+    subtitles = Enum.uniq_by(attrs.subtitle_filepaths ++ item.subtitle_filepaths, &hd/1)
+
+    Media.update_media_item(item, %{
+      subtitle_filepaths: subtitles,
+      thumbnail_filepath: attrs.thumbnail_filepath || item.thumbnail_filepath,
+      metadata_filepath: attrs.metadata_filepath || item.metadata_filepath,
+      nfo_filepath: determine_nfo_filepath(item, json) || item.nfo_filepath
+    })
   end
 
   defp update_media_item_from_parsed_json(media_with_preloads, parsed_json, use_cookies) do
@@ -210,7 +227,13 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     case with_cookie_retry(source, should_use_cookies, check) do
       {{:ok, :downloadable}, use_cookies} ->
         with_cookie_retry(source, use_cookies, fn cookies ->
-          options = StagedDownload.output_options(options, override_opts[:staging_directory])
+          options =
+            if override_opts[:repair] do
+              sidecar_options(options, item_with_preloads.media_filepath)
+            else
+              StagedDownload.output_options(options, override_opts[:staging_directory])
+            end
+
           YtDlpMedia.download(url, options, output_filepath: output_filepath, use_cookies: cookies)
         end)
 
@@ -220,6 +243,19 @@ defmodule Pinchflat.Downloading.MediaDownloader do
       other ->
         other
     end
+  end
+
+  defp sidecar_options(options, path) do
+    stem = path |> Path.rootname() |> String.replace("%", "%%")
+
+    [
+      :skip_download
+      | Enum.map(options, fn
+          {:output, "thumbnail:" <> _} -> {:output, "thumbnail:#{stem}-thumb.%(ext)s"}
+          {:output, _} -> {:output, "#{stem}.%(ext)s"}
+          option -> option
+        end)
+    ]
   end
 
   defp with_cookie_retry(source, use_cookies, run) do

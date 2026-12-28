@@ -78,6 +78,29 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
   end
 
   describe "perform/1" do
+    test "Redownload Existing refreshes sidecars without replacing the video", %{media_item: item} do
+      saved = media_item_with_attachments(%{source_id: item.source_id})
+      video = File.read!(saved.media_filepath)
+      info = Path.rootname(saved.media_filepath) <> ".info.json"
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, _, _ -> {:ok, "{}"} end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, opts, "before_dl:%()j", _ ->
+        assert :skip_download in opts
+        assert {:output, Path.rootname(info, ".info.json") <> ".%(ext)s"} in opts
+        File.write!(info, "{}")
+        {:ok, Jason.encode!(%{"infojson_filename" => info})}
+      end)
+
+      assert [{:ok, task}] = Pinchflat.Downloading.DownloadingHelpers.kickoff_redownload_for_existing_media(item.source)
+      assert :ok = MediaDownloadWorker.perform(Repo.get!(Oban.Job, task.job_id))
+      updated = Repo.reload!(saved)
+      assert updated.metadata_filepath == info
+      assert updated.subtitle_filepaths == saved.subtitle_filepaths
+      assert updated.media_filepath == saved.media_filepath
+      assert File.read!(updated.media_filepath) == video
+    end
+
     test "a members-only precheck or denial skips future automatic attempts", %{media_item: item} do
       item.source |> change(skip_members_only: true, cookie_behaviour: :when_needed) |> Repo.update!()
       message = "This video is available to this channel's members on level: LTT Members Plus"
