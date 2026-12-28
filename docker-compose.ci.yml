@@ -1,5 +1,6 @@
 services:
   phx:
+    image: pinchflat-ci:local
     build:
       context: .
       dockerfile: ./docker/dev.Dockerfile

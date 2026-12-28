@@ -107,7 +107,10 @@ defmodule Pinchflat.SlowIndexing.MediaCollectionIndexingWorker do
     apprise_server = Settings.get!(:apprise_server)
 
     SourceNotifications.wrap_new_media_notification(apprise_server, source, fn ->
-      SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source, indexing_opts)
+      SlowIndexingHelpers.index_and_enqueue_download_for_media_items(
+        source,
+        Keyword.put(indexing_opts, :collect_results, false)
+      )
     end)
   end
 

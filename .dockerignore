@@ -34,6 +34,10 @@
 # Mix artifacts
 /_build/
 /deps/
+/node_modules/
+/priv/repo/*.db
+/priv/repo/*.db-*
+.env
 *.ez
 
 # Generated on crash by the VM

@@ -18,9 +18,10 @@ defmodule Pinchflat.YtDlp.MediaCollection do
     - :file_listener_handler - a function that will be called with the path to the
       file that will be written to when yt-dlp is done. This is useful for
       setting up a file watcher to know when the file is ready to be read.
+    - :stream_to - a caller-owned output path. Return a lazy stream of records backed by that file.
     - :use_cookies - whether or not to use user-provided cookies when fetching the media details
 
-  Returns {:ok, [map()]} | {:error, any, ...}.
+  Returns {:ok, [map()] | Enumerable.t()} | {:error, any, ...}.
   """
   def get_media_attributes_for_collection(url, command_opts \\ [], addl_opts \\ []) do
     # `ignore_no_formats_error` is necessary because yt-dlp will error out if
@@ -29,35 +30,35 @@ defmodule Pinchflat.YtDlp.MediaCollection do
     all_command_opts = [:simulate, :skip_download, :ignore_no_formats_error, :no_warnings] ++ command_opts
     use_cookies = Keyword.get(addl_opts, :use_cookies, false)
     output_template = YtDlpMedia.indexing_output_template()
-    output_filepath = FilesystemUtils.generate_metadata_tmpfile(:json)
+    stream_path = Keyword.get(addl_opts, :stream_to)
+    output_filepath = stream_path || FilesystemUtils.generate_metadata_tmpfile(:json)
     file_listener_handler = Keyword.get(addl_opts, :file_listener_handler, false)
-    runner_opts = [output_filepath: output_filepath, use_cookies: use_cookies]
+    runner_opts = [output_filepath: output_filepath, use_cookies: use_cookies, stream_output: true]
     action = :get_media_attributes_for_collection
 
-    if file_listener_handler do
-      file_listener_handler.(output_filepath)
+    try do
+      if file_listener_handler, do: file_listener_handler.(output_filepath)
+
+      with {:ok, output} <- backend_runner().run(url, action, all_command_opts, output_template, runner_opts) do
+        records = stream_media_attributes(output)
+        {:ok, if(stream_path, do: records, else: Enum.to_list(records))}
+      end
+    after
+      unless stream_path, do: File.rm(output_filepath)
     end
+  end
 
-    case backend_runner().run(url, action, all_command_opts, output_template, runner_opts) do
-      {:ok, output} ->
-        parsed_lines =
-          output
-          |> String.split("\n", trim: true)
-          |> Enum.map(fn line ->
-            case Phoenix.json_library().decode(line) do
-              {:ok, parsed_json} ->
-                YtDlpMedia.response_to_struct(parsed_json)
+  defp stream_media_attributes(output) when is_binary(output) do
+    output |> String.splitter("\n", trim: true) |> stream_media_attributes()
+  end
 
-              _ ->
-                nil
-            end
-          end)
-
-        {:ok, Enum.filter(parsed_lines, &(&1 != nil))}
-
-      err ->
-        err
-    end
+  defp stream_media_attributes(lines) do
+    Stream.flat_map(lines, fn line ->
+      case Phoenix.json_library().decode(line) do
+        {:ok, attrs} when is_map(attrs) -> [YtDlpMedia.response_to_struct(attrs)]
+        _ -> []
+      end
+    end)
   end
 
   @doc """

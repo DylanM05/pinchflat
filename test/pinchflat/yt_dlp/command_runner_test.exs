@@ -14,6 +14,12 @@ defmodule Pinchflat.YtDlp.CommandRunnerTest do
   end
 
   describe "run/4" do
+    test "can return a lazy stream of output lines" do
+      assert {:ok, %File.Stream{} = lines} = Runner.run(@media_url, :foo, [], "%(id)s", stream_output: true)
+      assert [line] = Enum.to_list(lines)
+      assert line =~ @media_url
+    end
+
     test "returns the output and status when the command succeeds" do
       assert {:ok, _output} = Runner.run(@media_url, :foo, [], "")
     end

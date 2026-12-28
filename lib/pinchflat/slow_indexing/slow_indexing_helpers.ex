@@ -86,6 +86,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
 
   Available options:
     - `was_forced`: Whether the indexing was forced by the user
+    - `collect_results`: Set to false to discard each result after insertion and return :ok.
 
   Returns [%MediaItem{} | %Ecto.Changeset{}]
   """
@@ -93,20 +94,26 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     # The media_profile is needed to determine the quality options to _then_ determine a more
     # accurate predicted filepath
     source = Repo.preload(source, [:media_profile])
-    # See the method definition below for more info on how file watchers work
-    # (important reading if you're not familiar with it)
-    {:ok, media_attributes} = setup_file_watcher_and_kickoff_indexing(source, opts)
-    # Reload because the source may have been updated during the (long-running) indexing process
-    # and important settings like `download_media` may have changed.
-    source = Repo.reload!(source)
+    path = FilesystemUtils.generate_metadata_tmpfile(:json)
 
-    result =
-      Enum.map(media_attributes, fn media_attrs ->
+    try do
+      {:ok, media_attributes} = setup_file_watcher_and_kickoff_indexing(source, path, opts)
+      persist_index(Repo.reload!(source), media_attributes, opts)
+    after
+      File.rm(path)
+    end
+  end
+
+  defp persist_index(source, media_attributes, opts) do
+    results =
+      Stream.map(media_attributes, fn media_attrs ->
         case Media.create_media_item_from_backend_attrs(source, media_attrs) do
           {:ok, media_item} -> media_item
           {:error, changeset} -> changeset
         end
       end)
+
+    result = if Keyword.get(opts, :collect_results, true), do: Enum.to_list(results), else: Stream.run(results)
 
     Sources.update_source(source, %{last_indexed_at: DateTime.utc_now()})
     DownloadingHelpers.enqueue_pending_download_tasks(source)
@@ -114,50 +121,37 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     result
   end
 
-  # The file follower is a GenServer that watches a file for new lines and
-  # processes them. This works well, but we have to be resilliant to partially-written
-  # lines (ie: you should gracefully fail if you can't parse a line).
-  #
-  # This works in-tandem with the normal (blocking) media indexing behaviour. When
-  # the `setup_file_watcher_and_kickoff_indexing` method completes it'll return the
-  # FULL result to the caller for parsing. Ideally, every item in the list will have already
-  # been processed by the file follower, but if not, the caller handles creation
-  # of any media items that were missed/initially failed.
-  #
-  # It attempts a graceful shutdown of the file follower after the indexing is done,
-  # but the FileFollowerServer will also stop itself if it doesn't see any activity
-  # for a sufficiently long time.
-  defp setup_file_watcher_and_kickoff_indexing(source, opts) do
+  # The watcher processes new lines immediately. Replay the completed file lazily
+  # to recover partial lines and records missed if the watcher timed out.
+  defp setup_file_watcher_and_kickoff_indexing(source, path, opts) do
     was_forced = Keyword.get(opts, :was_forced, false)
+    archive_opts = build_download_archive_options(source, was_forced)
     {:ok, pid} = FileFollowerServer.start_link()
 
-    handler = fn filepath -> setup_file_follower_watcher(pid, filepath, source) end
-    should_use_cookies = Sources.use_cookies?(source, :indexing)
+    try do
+      setup_file_follower_watcher(pid, path, source)
 
-    command_opts =
-      [output: DownloadOptionBuilder.build_output_path_for(source)] ++
-        DownloadOptionBuilder.build_quality_options_for(source) ++
-        build_download_archive_options(source, was_forced)
+      command_opts =
+        [output: DownloadOptionBuilder.build_output_path_for(source)] ++
+          DownloadOptionBuilder.build_quality_options_for(source) ++ archive_opts
 
-    runner_opts = [file_listener_handler: handler, use_cookies: should_use_cookies]
-    result = MediaCollection.get_media_attributes_for_collection(source.original_url, command_opts, runner_opts)
-
-    FileFollowerServer.stop(pid)
-
-    result
+      runner_opts = [stream_to: path, use_cookies: Sources.use_cookies?(source, :indexing)]
+      MediaCollection.get_media_attributes_for_collection(source.original_url, command_opts, runner_opts)
+    after
+      FileFollowerServer.stop(pid)
+      if archive = archive_opts[:download_archive], do: File.rm(archive)
+    end
   end
 
   defp setup_file_follower_watcher(pid, filepath, source) do
     FileFollowerServer.watch_file(pid, filepath, fn line ->
       case Phoenix.json_library().decode(line) do
-        {:ok, media_attrs} ->
-          Logger.debug("FileFollowerServer Handler: Got media attributes: #{inspect(media_attrs)}")
-
+        {:ok, media_attrs} when is_map(media_attrs) ->
           media_struct = YtDlpMedia.response_to_struct(media_attrs)
           create_media_item_and_enqueue_download(source, media_struct)
 
         err ->
-          Logger.debug("FileFollowerServer Handler: Error decoding JSON: #{inspect(err)}")
+          Logger.debug("FileFollowerServer skipped an incomplete or invalid record")
 
           err
       end
@@ -201,7 +195,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     archive_contents =
       source
       |> get_media_items_for_download_archive()
-      |> Enum.map_join("\n", fn media_item -> "youtube #{media_item.media_id}" end)
+      |> Enum.map_join("\n", &"youtube #{&1}")
 
     case File.write(tmpfile, archive_contents) do
       :ok -> tmpfile
@@ -223,6 +217,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     MediaQuery.new()
     |> where(^MediaQuery.for_source(source))
     |> order_by(desc: :uploaded_at)
+    |> select([m], m.media_id)
     |> limit(50)
     |> offset(20)
     |> Repo.all()

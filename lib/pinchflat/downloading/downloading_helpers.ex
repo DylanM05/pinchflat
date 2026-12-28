@@ -31,7 +31,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
 
   def enqueue_pending_download_tasks(%Source{download_media: true} = source, job_opts) do
     source
-    |> Media.list_pending_media_items_for()
+    |> Media.stream_pending_media_refs()
     |> Enum.each(&MediaDownloadWorker.kickoff_with_task(&1, %{}, job_opts))
   end
 
@@ -46,7 +46,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
   """
   def dequeue_pending_download_tasks(%Source{} = source) do
     source
-    |> Media.list_pending_media_items_for()
+    |> Media.stream_pending_media_refs()
     |> Enum.each(&Tasks.delete_pending_tasks_for/1)
   end
 

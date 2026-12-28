@@ -1,3 +1,6 @@
+> [!NOTE]
+> This is a maintenance fork of [Pinchflat](https://github.com/kieraneglin/pinchflat). To run this checkout with an existing library, see [Switching images](#switching-images). The upstream release badge, community links and app store listing refer to the original project.
+
 > [!IMPORTANT]  
 > (2025-02-14) [zakkarry](https://github.com/sponsors/zakkarry), who is a collaborator on [cross-seed](https://github.com/cross-seed/cross-seed) and an extremely helpful community member in general, is facing hard times due to medical debt and family illness. If you're able, please consider [sponsoring him on GitHub](https://github.com/sponsors/zakkarry) or donating via [buymeacoffee](https://tip.ary.dev). Tell him I sent you!
 
@@ -82,6 +85,22 @@ If it doesn't work for your use case, please make a feature request! You can als
 
 ## Installation
 
+### Switching images
+
+Build the fork on the Docker host with `docker build -f docker/selfhosted.Dockerfile -t pinchflat-maintenance:release .`. The examples below use this local tag. For Podman, build with `podman build` instead.
+
+1. Stop the old container and back up the entire config directory, including hidden files. Include the database separately if you set `DATABASE_PATH` outside that directory.
+2. Change just the image to `pinchflat-maintenance:release`. Keep the old mounts, container paths, user, port, and environment variables. Only one instance should use the database at a time.
+3. Start the new container. Check `/healthcheck`, open an existing source, and confirm that a downloaded video is still accessible. To roll back, stop the new container, restore the backup, and start the previous image.
+
+Existing `SECRET_KEY_BASE` values take precedence. Without one, the container creates a private `.secret_key_base` in the config directory on first start. Old browser sessions may need a refresh. Keep that file in future backups. No new environment variables or database migrations are required for this update.
+
+### Checking a build
+
+Run `bash tooling/check_upgrade.sh pinchflat-maintenance:release` to test an upgrade from the pinned upstream image. It creates isolated Docker volumes, seeds sample records, checks the web pages after two starts, compares the saved data, and removes the test volumes.
+
+Run `MIX_ENV=test mix run --no-start tooling/index_memory.exs 50000` in the development environment to compare collection parsing with the old implementation. It checks that both paths produce the same record count and rolling hash. The reported peak samples cover the Elixir VM during replay. They exclude the downloader, database writes and file watcher.
+
 ### Unraid
 
 Simply search for Pinchflat in the Community Apps store!
@@ -97,7 +116,7 @@ Docker Compose file:
 version: '3'
 services:
   pinchflat:
-    image: ghcr.io/kieraneglin/pinchflat:latest
+    image: pinchflat-maintenance:release
     environment:
       # Set the timezone to your local timezone
       - TZ=America/New_York
@@ -111,10 +130,7 @@ services:
 ### Docker
 
 1. Create two directories on your host machine: one for storing config and one for storing downloaded media. Make sure they're both writable by the user running the Docker container.
-2. Prepare the docker image in one of the two ways below:
-   - **From GHCR:** `docker pull ghcr.io/kieraneglin/pinchflat:latest`
-     - NOTE: also available on Docker Hub at `keglin/pinchflat:latest`
-   - **Building locally:** `docker build . --file docker/selfhosted.Dockerfile -t ghcr.io/kieraneglin/pinchflat:latest`
+2. Build the local image as described in [Switching images](#switching-images).
 3. Run the container:
 
 ```bash
@@ -126,7 +142,7 @@ docker run \
   -p 8945:8945 \
   -v /host/path/to/config:/config \
   -v /host/path/to/downloads:/downloads \
-  ghcr.io/kieraneglin/pinchflat:latest
+  pinchflat-maintenance:release
 ```
 
 ### Podman
@@ -141,7 +157,7 @@ podman run \
   -p 8945:8945 \
   -v /host/path/to/config:/config:rw \
   -v /host/path/to/downloads/:/downloads:rw \
-  ghcr.io/kieraneglin/pinchflat:latest
+  pinchflat-maintenance:release
 ```
 
 Using this setup consider creating a new `pinchflat` user and giving that user ownership to the config and download directory. See [Podman --userns](https://docs.podman.io/en/v4.6.1/markdown/options/userns.container.html) docs.

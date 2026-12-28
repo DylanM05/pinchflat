@@ -169,6 +169,34 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
       :ok
     end
 
+    test "worker mode replays the file, skips bad lines and releases it", %{source: source} do
+      expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes_for_collection, _, _, opts ->
+        assert opts[:stream_output]
+        path = opts[:output_filepath]
+        send(self(), {:path, path})
+        File.write!(path, "invalid\n\n" <> String.trim_trailing(source_attributes_return_fixture()))
+        {:ok, File.stream!(path)}
+      end)
+
+      assert :ok = SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source, collect_results: false)
+      assert_receive {:path, path}
+      refute File.exists?(path)
+      assert Repo.aggregate(MediaItem, :count) == 3
+      assert length(all_enqueued(worker: MediaDownloadWorker)) == 3
+    end
+
+    test "cleans up failed indexes without marking them complete", %{source: source} do
+      expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes_for_collection, _, _, opts ->
+        send(self(), {:path, opts[:output_filepath]})
+        {:error, "failed", 1}
+      end)
+
+      assert_raise MatchError, fn -> SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source) end
+      assert_receive {:path, path}
+      refute File.exists?(path)
+      assert is_nil(Repo.reload!(source).last_indexed_at)
+    end
+
     test "creates a media_item record for each media ID returned", %{source: source} do
       assert media_items = SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
 
@@ -295,7 +323,8 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
 
     test "passes the source's download options to the yt-dlp runner", %{source: source} do
       expect(YtDlpRunnerMock, :run, fn _url, :get_media_attributes_for_collection, opts, _ot, _addl_opts ->
-        assert {:output, "/tmp/test/media/%(title)S.%(ext)S"} in opts
+        media_dir = Application.fetch_env!(:pinchflat, :media_directory)
+        assert {:output, Path.join(media_dir, "%(title)S.%(ext)S")} in opts
         assert {:remux_video, "mp4"} in opts
         {:ok, source_attributes_return_fixture()}
       end)

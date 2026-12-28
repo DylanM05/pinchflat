@@ -22,12 +22,13 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     - :output_filepath - the path to save the output to. If not provided, a temporary
       file will be created and used. Useful for if you need a reference to the file
       for a file watcher.
+    - :stream_output - return a lazy line stream over the output file instead of reading it all at once.
     - :use_cookies - if true, will add a cookie file to the command options. Will not
       attach a cookie file if the user hasn't set one up.
     - :skip_sleep_interval - if true, will not add the sleep interval options to the command.
       Usually only used for commands that would be UI-blocking
 
-  Returns {:ok, binary()} | {:error, output, status}.
+  Returns {:ok, binary() | File.Stream.t()} | {:error, output, status}.
   """
   @impl YtDlpCommandRunner
   def run(url, action_name, command_opts, output_template, addl_opts \\ []) do
@@ -48,10 +49,11 @@ defmodule Pinchflat.YtDlp.CommandRunner do
       #     2 = Error in user-provided options
       #     1 = Any other error
       {_, status} when status in [0, 101] ->
-        # IDEA: consider deleting the file after reading it. It's in the tmp dir, so it's not
-        # a huge deal, but it's still a good idea to clean up after ourselves.
-        # (even on error? especially on error?)
-        File.read(output_filepath)
+        if Keyword.get(addl_opts, :stream_output, false) do
+          {:ok, File.stream!(output_filepath)}
+        else
+          File.read(output_filepath)
+        end
 
       {output, status} ->
         {:error, output, status}

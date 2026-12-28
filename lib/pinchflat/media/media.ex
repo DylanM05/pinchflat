@@ -60,10 +60,35 @@ defmodule Pinchflat.Media do
   Returns [%MediaItem{}, ...].
   """
   def list_pending_media_items_for(%Source{} = source) do
+    Repo.all(pending_media_query(source))
+  end
+
+  @doc """
+  Streams ID-only media structs for queue operations. Page by primary key so
+  completed downloads cannot shift the next page, and release the SQLite
+  connection between pages while the caller writes jobs.
+  """
+  def stream_pending_media_refs(%Source{} = source, batch_size \\ 250) when batch_size > 0 do
+    query =
+      source
+      |> pending_media_query()
+      |> order_by([m], asc: m.id)
+      |> select([m], struct(m, [:id]))
+      |> limit(^batch_size)
+
+    Stream.unfold(0, fn last_id ->
+      case Repo.all(where(query, [m], m.id > ^last_id)) do
+        [] -> nil
+        batch -> {batch, List.last(batch).id}
+      end
+    end)
+    |> Stream.concat()
+  end
+
+  defp pending_media_query(source) do
     MediaQuery.new()
     |> MediaQuery.require_assoc(:media_profile)
     |> where(^dynamic(^MediaQuery.for_source(source) and ^MediaQuery.pending()))
-    |> Repo.all()
   end
 
   @doc """

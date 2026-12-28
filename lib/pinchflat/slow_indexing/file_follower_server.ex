@@ -27,7 +27,7 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
   Returns :ok
   """
   def watch_file(process, filepath, handler) do
-    GenServer.cast(process, {:watch_file, filepath, handler})
+    GenServer.call(process, {:watch_file, filepath, handler})
   end
 
   @doc """
@@ -50,7 +50,7 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
   end
 
   @impl true
-  def handle_cast({:watch_file, filepath, handler}, _old_state) do
+  def handle_call({:watch_file, filepath, handler}, _from, _old_state) do
     {:ok, io_device} = :file.open(filepath, [:raw, :read_ahead, :binary])
 
     state = %{
@@ -61,7 +61,7 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
 
     Process.send(self(), :read_new_lines, [])
 
-    {:noreply, state}
+    {:reply, :ok, state}
   end
 
   @impl true

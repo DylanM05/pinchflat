@@ -14,6 +14,25 @@ defmodule Pinchflat.MediaTest do
 
   @invalid_attrs %{title: nil, media_id: nil, media_filepath: nil}
 
+  test "pending task batches skip other sources and stay stable as downloads finish" do
+    source = source_fixture()
+    items = for _ <- 1..5, do: media_item_fixture(source_id: source.id, media_filepath: nil)
+    media_item_fixture(media_filepath: nil)
+
+    ids =
+      source
+      |> Media.stream_pending_media_refs(2)
+      |> Enum.map(fn ref ->
+        assert is_nil(ref.title)
+        item = Media.get_media_item!(ref.id)
+        {:ok, _} = Media.update_media_item(item, %{media_filepath: "/done/#{ref.id}.mp4"})
+        ref.id
+      end)
+
+    assert ids == Enum.map(items, & &1.id)
+    assert Enum.empty?(Media.stream_pending_media_refs(source, 2))
+  end
+
   describe "schema" do
     test "media_metadata is deleted when media_item is deleted" do
       media_item =
