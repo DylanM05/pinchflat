@@ -133,11 +133,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   defp get_redownloaded_at(_), do: nil
 
   defp action_on_error(message) do
-    # This will attempt re-download at the next indexing, but it won't be retried
-    # immediately as part of job failure logic
-    text = to_string(message)
-
-    if DownloadError.cookie_retry?(text) || String.contains?(text, "Video unavailable") do
+    if DownloadError.hold(to_string(message)) do
       Logger.error("yt-dlp download will not be retried: #{inspect(message)}")
 
       {:ok, :non_retry}

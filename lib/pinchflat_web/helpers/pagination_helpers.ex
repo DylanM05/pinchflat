@@ -6,7 +6,18 @@ defmodule PinchflatWeb.Helpers.PaginationHelpers do
   """
 
   alias Pinchflat.Repo
+  alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Utils.NumberUtils
+
+  def assign_media_page(socket, attrs) do
+    socket = Phoenix.Component.assign(socket, attrs)
+
+    if socket.assigns.media_state == "pending" do
+      Phoenix.Component.assign(socket, :states, DownloadQueue.states_for(attrs.records))
+    else
+      socket
+    end
+  end
 
   @doc """
   Given a query, a page number, and a number of records per page, returns a map of pagination attributes.

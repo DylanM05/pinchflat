@@ -12,6 +12,7 @@ defmodule Pinchflat.Media.MediaItem do
   alias __MODULE__
   alias Pinchflat.Repo
   alias Pinchflat.Sources
+  alias Pinchflat.YtDlp.DownloadError
   alias Pinchflat.Tasks.Task
   alias Pinchflat.Sources.Source
   alias Pinchflat.Metadata.MediaMetadata
@@ -92,6 +93,7 @@ defmodule Pinchflat.Media.MediaItem do
     field :subtitle_filepaths, {:array, {:array, :string}}, default: []
 
     field :last_error, :string
+    field :download_hold, Ecto.Enum, values: [:verification, :membership, :sign_in, :unavailable]
     field :prevent_download, :boolean, default: false
     field :prevent_culling, :boolean, default: false
     field :culled_at, :utc_datetime
@@ -112,6 +114,7 @@ defmodule Pinchflat.Media.MediaItem do
   def changeset(media_item, attrs) do
     media_item
     |> cast(attrs, @allowed_fields)
+    |> classify_error()
     |> cast_assoc(:metadata, with: &MediaMetadata.changeset/2, required: false)
     |> dynamic_default(:uuid, fn _ -> Ecto.UUID.generate() end)
     |> update_upload_date_index()
@@ -121,6 +124,12 @@ defmodule Pinchflat.Media.MediaItem do
     |> validate_format(:title, ~r/^(?!youtube video #)/)
     |> unique_constraint([:media_id, :source_id])
   end
+
+  defp classify_error(%{changes: %{last_error: message}} = changeset) do
+    put_change(changeset, :download_hold, DownloadError.hold(message))
+  end
+
+  defp classify_error(changeset), do: changeset
 
   @doc false
   def filepath_attributes do

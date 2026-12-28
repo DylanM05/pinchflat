@@ -3,6 +3,7 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
   use Pinchflat.Media.MediaQuery
 
   alias Pinchflat.Repo
+  import PinchflatWeb.Helpers.PaginationHelpers, only: [assign_media_page: 2]
   alias Pinchflat.Sources
   alias Pinchflat.Utils.NumberUtils
 
@@ -55,9 +56,8 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
           <section class="flex items-center space-x-1">
             <% skipped =
               @media_state == "other" && @source.skip_members_only && media_item.availability == "subscriber_only" %>
-            <span :if={skipped} class="text-xs text-bodydark whitespace-nowrap">Members only</span>
             <.download_error_link
-              :if={media_item.last_error && !skipped}
+              :if={media_item.last_error && !skipped && !upcoming?(media_item)}
               message={media_item.last_error}
               href={~p"/sources/#{@source.id}/media/#{media_item.id}"}
             />
@@ -68,8 +68,20 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
             </span>
           </section>
         </:col>
-        <:col :let={media_item} :if={@media_state == "other"} label="Manually Ignored?">
-          <.icon name={if media_item.prevent_download, do: "hero-check", else: "hero-x-mark"} />
+        <:col :let={item} :if={@media_state == "pending"} label="Status">
+          {pending_status(item, @source, @states)}
+        </:col>
+        <:col :let={item} :if={@media_state == "other"} label="Status">
+          <%= cond do %>
+            <% item.prevent_download -> %>
+              Skipped · Manually ignored
+            <% @source.skip_members_only && item.availability == "subscriber_only" -> %>
+              Skipped · Members only
+            <% item.download_hold -> %>
+              Blocked · {hold_label(item.download_hold)}
+            <% true -> %>
+              Skipped · Source filters
+          <% end %>
         </:col>
         <:col :let={media_item} label="Upload Date">
           {DateTime.to_date(media_item.uploaded_at)}
@@ -104,7 +116,7 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
         }
       )
 
-    {:ok, assign(socket, new_assigns)}
+    {:ok, assign_media_page(socket, new_assigns)}
   end
 
   def handle_event("page_change", %{"direction" => direction}, %{assigns: assigns} = socket) do
@@ -112,14 +124,14 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
     new_page = assigns.page + direction
     new_assigns = fetch_pagination_attributes(assigns.base_query, new_page, assigns.search_term)
 
-    {:noreply, assign(socket, new_assigns)}
+    {:noreply, assign_media_page(socket, new_assigns)}
   end
 
   def handle_event("search_term", params, socket) do
     search_term = Map.get(params, "q", nil)
     new_assigns = fetch_pagination_attributes(socket.assigns.base_query, 1, search_term)
 
-    {:noreply, assign(socket, new_assigns)}
+    {:noreply, assign_media_page(socket, new_assigns)}
   end
 
   # This, along with the handle_info below, is a pattern to reload _all_
@@ -133,7 +145,7 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
   def handle_event("refresh_visible", _, %{assigns: assigns} = socket) do
     new_assigns = fetch_pagination_attributes(assigns.base_query, assigns.page, assigns.search_term)
 
-    {:noreply, assign(socket, new_assigns)}
+    {:noreply, assign_media_page(socket, new_assigns)}
   end
 
   def handle_info(%{topic: "media_table", event: "reload"}, socket) do
@@ -226,6 +238,6 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
 
   # Selecting only what we need GREATLY speeds up queries on large tables
   defp select_fields do
-    [:id, :title, :uploaded_at, :prevent_download, :last_error, :availability]
+    [:id, :title, :uploaded_at, :prevent_download, :last_error, :availability, :download_hold]
   end
 end

@@ -18,8 +18,9 @@ defmodule PinchflatWeb.Sources.MediaItemTableLiveTest do
     test "links to verification help without crowding the tooltip with warnings", %{conn: conn, source: source} do
       message = "WARNING: No title found\nERROR: [youtube] abc: Sign in to confirm you’re not a bot"
       item = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: message)
-      {:ok, view, html} = live_isolated(conn, MediaItemTableLive, session: create_session(source))
+      {:ok, view, html} = live_isolated(conn, MediaItemTableLive, session: create_session(source, "other"))
 
+      assert html =~ "Blocked"
       assert html =~ "YouTube requires verification"
       refute html =~ "No title found"
       assert has_element?(view, "a[aria-label^='Download error'][href='/sources/#{source.id}/media/#{item.id}']")
@@ -79,12 +80,12 @@ defmodule PinchflatWeb.Sources.MediaItemTableLiveTest do
       refute html =~ pending_media_item.title
     end
 
-    test "shows 'Manually Ignored' column when other", %{conn: conn, source: source} do
+    test "shows why an item was skipped", %{conn: conn, source: source} do
       _media_item = media_item_fixture(source_id: source.id, prevent_download: true, media_filepath: nil)
 
       {:ok, _view, html} = live_isolated(conn, MediaItemTableLive, session: create_session(source, "other"))
 
-      assert html =~ "Manually Ignored?"
+      assert html =~ "Skipped · Manually ignored"
     end
   end
 
