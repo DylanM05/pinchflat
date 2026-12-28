@@ -141,6 +141,7 @@ EXPOSE ${PORT}
 
 # Only copy the final release from the build stage
 COPY --from=builder /app/_build/${MIX_ENV}/rel/pinchflat ./
+COPY tooling/database.py /app/database.py
 
 ARG PINCHFLAT_REVISION
 ENV PINCHFLAT_REVISION=${PINCHFLAT_REVISION}
