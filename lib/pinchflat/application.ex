@@ -26,8 +26,7 @@ defmodule Pinchflat.Application do
       {Phoenix.PubSub, name: Pinchflat.PubSub},
       # Start the Finch HTTP client for sending emails
       {Finch, name: Pinchflat.Finch},
-      # Start a worker by calling: Pinchflat.Worker.start_link(arg)
-      # {Pinchflat.Worker, arg},
+      {Pinchflat.Diagnostics.ResourceLog, Application.get_env(:pinchflat, :resource_log_path)},
       # Start to serve requests, typically the last entry (except for the post-boot tasks)
       PinchflatWeb.Endpoint,
       Pinchflat.Boot.PostBootStartupTasks

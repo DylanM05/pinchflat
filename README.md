@@ -221,6 +221,15 @@ If you change this setting and it works well for you, please leave a comment on 
 | `BASE_ROUTE_PATH`           | No        | `/`                       | The base path for route generation. Useful when running behind certain reverse proxies - prefixes must be stripped.                       |
 | `YT_DLP_WORKER_CONCURRENCY` | No        | `2`                       | The number of concurrent workers that use `yt-dlp` _per queue_. Set to 1 if you're getting IP limited, otherwise don't touch it           |
 | `ENABLE_PROMETHEUS`         | No        | `false`                   | Setting to _any_ non-blank value will enable Prometheus. See [docs](https://github.com/kieraneglin/pinchflat/wiki/Prometheus-and-Grafana) |
+| `ENABLE_RESOURCE_LOG`       | No        | `false`                   | Set to `true` to record a temporary [resource baseline](#resource-baseline) every five minutes.                                           |
+
+### Resource baseline
+
+Set `ENABLE_RESOURCE_LOG=true` and recreate the container. Pinchflat appends a JSON line at startup and every five minutes, even when idle. After a week, export the file with `docker compose cp pinchflat:/config/logs/resources.jsonl ./resources.jsonl`. Remove the setting and recreate the container before deleting the original.
+
+The recorder stops at 2,305 samples (eight days of uninterrupted use) or 8 MiB, whichever comes first. Restarts reuse the same file and budget. No data is uploaded.
+
+Samples include UTC time, active jobs by queue, Pinchflat and helper process memory, and Linux cgroup v2 counters where available. CPU percentage averages the interval since the previous sample (100% is one core). Disk and network byte counters are cumulative and may reset on restart. Network totals cover the container's network namespace, which can be shared in host networking mode. Short-lived processes may finish between samples.
 
 ### Reverse Proxies
 
