@@ -51,7 +51,7 @@
     </:tab>
     <:tab title="Pending" id="pending">
       <p class="mb-3 text-sm">
-        Pending includes videos eligible for download, even when downloads are disabled.
+        Upcoming streams are checked again during indexing.
         <a href="#tab-queue" class="underline text-white">See the download queue</a>
         for the actual order.
       </p>
@@ -63,7 +63,7 @@
     </:tab>
     <:tab title="Blocked" id="blocked">
       <p class="mb-3 text-sm">
-        Automatic attempts have stopped. Open a video for details, then use Actions → Force Download after fixing access.
+        Open a video for details. After fixing access, retry one video or all matching videos. Disabled sources are skipped.
       </p>
       {live_render(@conn, Pinchflat.Pages.HistoryTableLive, session: %{"media_state" => "blocked"})}
     </:tab>

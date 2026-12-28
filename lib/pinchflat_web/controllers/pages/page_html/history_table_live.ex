@@ -3,12 +3,15 @@ defmodule Pinchflat.Pages.HistoryTableLive do
   use Pinchflat.Media.MediaQuery
 
   alias Pinchflat.Repo
+  import PinchflatWeb.Helpers.PaginationHelpers, only: [assign_media_page: 2]
+  alias Pinchflat.Downloading.RetryBlockedWorker
   alias Pinchflat.Utils.NumberUtils
   alias PinchflatWeb.CustomComponents.TextComponents
 
   @limit 5
+  @reasons ~w(verification membership sign_in unavailable)a
 
-  def render(%{records: []} = assigns) do
+  def render(%{records: [], media_state: state} = assigns) when state != "blocked" do
     ~H"""
     <div id={"history-#{@media_state}"} phx-hook="RefreshVisible" class="mb-4 flex items-center">
       <.icon_button icon_name="hero-arrow-path" class="h-10 w-10" phx-click="reload_page" />
@@ -20,18 +23,37 @@ defmodule Pinchflat.Pages.HistoryTableLive do
   def render(assigns) do
     ~H"""
     <div id={"history-#{@media_state}"} phx-hook="RefreshVisible">
-      <span class="mb-4 flex items-center">
+      <div class="mb-4 flex flex-wrap gap-3 items-center">
         <.icon_button icon_name="hero-arrow-path" class="h-10 w-10" phx-click="reload_page" tooltip="Refresh" />
         <span class="ml-2">
           Showing <.localized_number number={length(@records)} /> of <.localized_number number={@total_record_count} />
         </span>
-      </span>
-      <div class="max-w-full overflow-x-auto">
+        <form :if={@media_state == "blocked"} phx-change="filter" class="flex items-center gap-3">
+          <select name="reason" aria-label="Blocked reason" class="rounded bg-form-input text-white text-sm">
+            <option value="all">All reasons</option>
+            <option :for={reason <- @reasons} value={reason} selected={@reason == to_string(reason)}>
+              {hold_label(reason)}
+            </option>
+          </select>
+          <button
+            :if={@total_record_count > 0}
+            type="button"
+            phx-click="retry_all"
+            class="underline text-white"
+            data-confirm="Retry eligible videos across all pages? Disabled sources and queued videos will be skipped."
+          >
+            Retry all matching
+          </button>
+        </form>
+      </div>
+      <p :if={@notice} role="status" class="mb-3 text-sm">{@notice}</p>
+      <p :if={@records == []} class="my-4">No blocked videos in this view.</p>
+      <div :if={@records != []} class="max-w-full overflow-x-auto">
         <.table rows={@records} table_class="text-white">
           <:col :let={media_item} label="Title" class="max-w-xs">
             <section class="flex items-center space-x-1">
               <.download_error_link
-                :if={media_item.last_error && @media_state != "blocked"}
+                :if={media_item.last_error && @media_state != "blocked" && !upcoming?(media_item)}
                 message={media_item.last_error}
                 href={~p"/sources/#{media_item.source_id}/media/#{media_item.id}"}
               />
@@ -51,8 +73,8 @@ defmodule Pinchflat.Pages.HistoryTableLive do
           <:col :let={media_item} :if={@media_state == "blocked"} label="Reason">
             {hold_label(media_item.download_hold)}
           </:col>
-          <:col :let={media_item} :if={@media_state == "pending"} label="Last issue" class="max-w-xs break-words">
-            {if media_item.last_error, do: download_error_summary(media_item.last_error), else: "—"}
+          <:col :let={media_item} :if={@media_state == "pending"} label="Status">
+            {pending_status(media_item, media_item.source, @states)}
           </:col>
           <:col :let={media_item} :if={@media_state == "downloaded"} label="Downloaded At">
             {format_datetime(media_item.media_downloaded_at)}
@@ -62,9 +84,22 @@ defmodule Pinchflat.Pages.HistoryTableLive do
               {media_item.source.custom_name}
             </.subtle_link>
           </:col>
+          <:col :let={item} :if={@media_state == "blocked"} label="">
+            <button
+              :if={item.source.enabled && item.source.download_media}
+              phx-click="retry"
+              phx-value-id={item.id}
+              class="underline"
+            >
+              Retry
+            </button>
+            <span :if={!item.source.enabled || !item.source.download_media} class="text-sm text-bodydark">
+              Downloads off
+            </span>
+          </:col>
         </.table>
       </div>
-      <section class="flex justify-center mt-5">
+      <section :if={@total_pages > 1} class="flex justify-center mt-5">
         <.live_pagination_controls page_number={@page} total_pages={@total_pages} />
       </section>
     </div>
@@ -76,7 +111,46 @@ defmodule Pinchflat.Pages.HistoryTableLive do
     base_query = generate_base_query(session["media_state"])
     pagination_attrs = fetch_pagination_attributes(base_query, page)
 
-    {:ok, assign(socket, Map.merge(pagination_attrs, %{base_query: base_query, media_state: session["media_state"]}))}
+    socket =
+      assign(socket,
+        notice: nil,
+        reason: "all",
+        reasons: @reasons,
+        base_query: base_query,
+        media_state: session["media_state"]
+      )
+
+    {:ok, assign_media_page(socket, pagination_attrs)}
+  end
+
+  def handle_event("filter", %{"reason" => reason}, %{assigns: %{media_state: "blocked"}} = socket)
+      when reason in ~w(all verification membership sign_in unavailable) do
+    query = RetryBlockedWorker.blocked(reason) |> order_by(desc: :id)
+    socket = assign(socket, base_query: query, reason: reason, notice: nil)
+    {:noreply, assign(socket, fetch_pagination_attributes(query, 1))}
+  end
+
+  def handle_event("retry", %{"id" => id}, %{assigns: %{media_state: "blocked"} = assigns} = socket) do
+    notice =
+      with %{id: item_id} <- Enum.find(assigns.records, &(to_string(&1.id) == id)),
+           {:ok, :queued} <- RetryBlockedWorker.retry(item_id, assigns.reason) do
+        "Added to the download queue."
+      else
+        _ -> "Already queued or no longer eligible."
+      end
+
+    handle_event("reload_page", %{}, assign(socket, notice: notice))
+  end
+
+  def handle_event("retry_all", _, %{assigns: %{media_state: "blocked"} = assigns} = socket) do
+    notice =
+      case Oban.insert(RetryBlockedWorker.new(%{reason: assigns.reason})) do
+        {:ok, %{conflict?: true}} -> "A retry is already in progress."
+        {:ok, _} -> "Retry requested. Follow progress in Download Queue."
+        {:error, _} -> "Could not start the retry. Try again later."
+      end
+
+    {:noreply, assign(socket, notice: notice)}
   end
 
   def handle_event("page_change", %{"direction" => direction}, %{assigns: assigns} = socket) do
@@ -84,13 +158,13 @@ defmodule Pinchflat.Pages.HistoryTableLive do
     new_page = assigns.page + direction
     new_assigns = fetch_pagination_attributes(assigns.base_query, new_page)
 
-    {:noreply, assign(socket, new_assigns)}
+    {:noreply, assign_media_page(socket, new_assigns)}
   end
 
   def handle_event("reload_page", _params, %{assigns: assigns} = socket) do
     new_assigns = fetch_pagination_attributes(assigns.base_query, assigns.page)
 
-    {:noreply, assign(socket, new_assigns)}
+    {:noreply, assign_media_page(socket, new_assigns)}
   end
 
   defp fetch_pagination_attributes(base_query, page) do
@@ -112,12 +186,12 @@ defmodule Pinchflat.Pages.HistoryTableLive do
     |> Repo.preload(:source)
   end
 
-  defp generate_base_query(state) when state in ["pending", "blocked"] do
-    filter = if state == "blocked", do: MediaQuery.blocked(), else: MediaQuery.pending()
+  defp generate_base_query("blocked"), do: RetryBlockedWorker.blocked("all") |> order_by(desc: :id)
 
+  defp generate_base_query("pending") do
     MediaQuery.new()
     |> MediaQuery.require_assoc(:media_profile)
-    |> where(^filter)
+    |> where(^MediaQuery.pending())
     |> order_by(desc: :id)
   end
 

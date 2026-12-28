@@ -6,6 +6,7 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
 
   alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Downloading.MediaDownloadWorker
+  alias Pinchflat.Downloading.RetryBlockedWorker
   alias Pinchflat.Pages.DownloadQueueLive
   alias Pinchflat.Pages.HistoryTableLive
 
@@ -65,5 +66,65 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     assert html =~ "Membership required"
     {:ok, _} = Pinchflat.Media.update_media_item(item, %{media_filepath: "/downloads/now.mp4"})
     refute render_click(view, "reload_page") =~ item.title
+  end
+
+  test "visible job states refresh even when the video itself is unchanged", %{conn: conn} do
+    job = enqueue("In queue")
+    {:ok, view, html} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "pending"})
+    assert html =~ "Queued"
+
+    for {state, label} <- [
+          {"executing", "Downloading"},
+          {"retryable", "Retrying"},
+          {"scheduled", "Scheduled"},
+          {"cancelled", "Waiting for indexing"}
+        ] do
+      job |> Ecto.Changeset.change(state: state) |> Repo.update!()
+      assert render_click(view, "reload_page") =~ label
+    end
+  end
+
+  test "upcoming streams are waiting, not access errors", %{conn: conn} do
+    item =
+      media_item_fixture(
+        media_filepath: nil,
+        last_error: "Media item #4 isn't suitable for download yet. May be an active or processing live stream"
+      )
+
+    {:ok, _, html} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "pending"})
+    assert html =~ item.title
+    assert html =~ "Upcoming or processing"
+    refute html =~ "hero-exclamation-circle"
+    assert Pinchflat.Media.pending_download?(item)
+  end
+
+  test "retry one clears a hold only once and does not force a download", %{conn: conn} do
+    item = media_item_fixture(media_filepath: nil, last_error: "Video unavailable")
+    {:ok, view, _} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "blocked"})
+    assert view |> element("button[phx-click=retry]") |> render_click() =~ "Added to the download queue"
+    assert Repo.reload!(item).download_hold == nil
+    assert {:error, :not_queued} = RetryBlockedWorker.retry(item.id, "all")
+    assert [job] = all_enqueued(worker: MediaDownloadWorker)
+    assert job.args == %{"id" => item.id}
+  end
+
+  test "bulk retry follows the selected reason across pages and respects existing jobs and settings", %{conn: conn} do
+    source = Pinchflat.SourcesFixtures.source_fixture()
+    attrs = [source_id: source.id, media_filepath: nil, last_error: "Sign in to confirm you're not a bot"]
+    for _ <- 1..6, do: media_item_fixture(attrs)
+    other = media_item_fixture(media_filepath: nil, last_error: "Video unavailable")
+    ignored = media_item_fixture([prevent_download: true] ++ attrs)
+    active = media_item_fixture(attrs)
+    {:ok, _} = MediaDownloadWorker.kickoff_with_task(active, %{force: true})
+    disabled = Pinchflat.SourcesFixtures.source_fixture(download_media: false)
+    off = media_item_fixture(Keyword.put(attrs, :source_id, disabled.id))
+    {:ok, view, _} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "blocked"})
+    assert view |> element("form") |> render_change(%{"reason" => "verification"}) =~ "Retry all matching"
+    view |> element("button[phx-click=retry_all]") |> render_click()
+    assert [batch] = all_enqueued(worker: RetryBlockedWorker)
+    assert batch.args == %{"reason" => "verification"}
+    assert :ok = perform_job(RetryBlockedWorker, batch.args)
+    assert length(all_enqueued(worker: MediaDownloadWorker)) == 7
+    for item <- [active, off, ignored, other], do: assert(Repo.reload!(item).download_hold)
   end
 end
