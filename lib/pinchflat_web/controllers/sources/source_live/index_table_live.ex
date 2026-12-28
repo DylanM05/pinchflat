@@ -8,7 +8,9 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
 
   alias Pinchflat.Repo
   alias Pinchflat.Sources.Source
+  alias Pinchflat.Sources.BulkEdit
   alias Pinchflat.Media.MediaItem
+  alias PinchflatWeb.Sources.SourceHTML
 
   def mount(_params, session, socket) do
     limit = session["results_per_page"]
@@ -24,6 +26,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
 
     socket
     |> assign(initial_params)
+    |> assign(selection: nil, changes: %{}, message: nil)
     |> set_sources()
     |> then(&{:ok, &1})
   end
@@ -49,6 +52,68 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
     |> assign(new_params)
     |> set_sources()
     |> then(&{:noreply, &1})
+  end
+
+  def handle_event("bulk_edit", _, socket) do
+    selection = if socket.assigns.selection, do: nil, else: %{}
+    {:noreply, socket |> assign(selection: selection, changes: %{}, message: nil) |> set_sources()}
+  end
+
+  def handle_event("select_all", _, socket) do
+    {:noreply, assign(socket, selection: BulkEdit.select_all(), message: nil)}
+  end
+
+  def handle_event("select_source", %{"id" => id}, socket) do
+    selected = socket.assigns.selection || %{}
+
+    selection =
+      case Enum.find(socket.assigns.sources, &(to_string(&1.id) == id)) do
+        nil -> selected
+        source when is_map_key(selected, source.id) -> Map.delete(selected, source.id)
+        source -> Map.put(selected, source.id, source)
+      end
+
+    changes = if selection == %{}, do: %{}, else: socket.assigns.changes
+    {:noreply, assign(socket, selection: selection, changes: changes, message: nil)}
+  end
+
+  def handle_event("bulk_change", %{"settings" => changes}, socket) do
+    {:noreply, assign(socket, changes: changes, message: nil)}
+  end
+
+  def handle_event("bulk_save", %{"settings" => params}, socket) do
+    ids = Map.keys(socket.assigns.selection || %{})
+
+    case BulkEdit.update(ids, params) do
+      {:ok, :ok} ->
+        socket = assign(socket, selection: nil, changes: %{}, message: "Source settings saved.")
+        {:noreply, set_sources(socket)}
+
+      {:error, :stale} ->
+        socket = assign(socket, selection: %{}, changes: %{}, message: "Source list changed. Select sources again.")
+        {:noreply, set_sources(socket)}
+
+      {:error, :invalid} ->
+        {:noreply, assign(socket, message: "Choose at least one valid setting. Nothing was changed.")}
+    end
+  end
+
+  defp settings do
+    yes_no = [{"Yes", "true"}, {"No", "false"}]
+
+    [
+      {:cookie_behaviour, "Cookie behaviour", SourceHTML.friendly_cookie_behaviours()},
+      {:skip_members_only, "Skip members-only videos", yes_no},
+      {:download_media, "Download media", yes_no},
+      {:enabled, "Source enabled", yes_no}
+    ]
+  end
+
+  defp prompt(selection, field) do
+    case Enum.uniq_by(Map.values(selection), &Map.fetch!(&1, field)) do
+      [_] -> "Keep unchanged"
+      _ -> "Mixed · keep each value"
+    end
   end
 
   defp sort_attr(:pending_count), do: dynamic([s, mp, dl, pe], pe.pending_count)

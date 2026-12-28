@@ -35,6 +35,69 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
     end
   end
 
+  describe "bulk editing" do
+    test "preserves selections across pages and leaves mixed settings alone", %{conn: conn} do
+      first = source_fixture(custom_name: "A", fast_index: true, index_frequency_minutes: 75)
+      second = source_fixture(custom_name: "B", download_media: false, cookie_behaviour: :all_operations)
+      third = source_fixture(custom_name: "C")
+      session = Map.put(create_session(), "results_per_page", 1)
+      {:ok, view, _} = live_isolated(conn, IndexTableLive, session: session)
+
+      click_element(view, "button", "Bulk edit")
+      click_element(view, "#select-source-#{first.id}")
+      click_element(view, "span.pagination-next")
+      click_element(view, "#select-source-#{second.id}")
+
+      assert has_element?(view, "#bulk-download_media option", "Mixed")
+      assert has_element?(view, "#bulk-settings button[disabled]", "Apply to 2 selected")
+      form = form(view, "#bulk-settings", settings: %{cookie_behaviour: "when_needed"})
+      render_change(form)
+      assert render_submit(form) =~ "Source settings saved"
+
+      assert %{download_media: true, cookie_behaviour: :when_needed, index_frequency_minutes: 75} = Repo.reload!(first)
+      assert %{download_media: false, cookie_behaviour: :when_needed} = Repo.reload!(second)
+      assert Repo.reload!(third).cookie_behaviour == :disabled
+    end
+
+    test "select all includes every page and excludes sources pending deletion", %{conn: conn} do
+      first = source_fixture()
+      second = source_fixture()
+      hidden = source_fixture(marked_for_deletion_at: DateTime.utc_now())
+      session = Map.put(create_session(), "results_per_page", 1)
+      {:ok, view, _} = live_isolated(conn, IndexTableLive, session: session)
+
+      click_element(view, "button", "Bulk edit")
+      click_element(view, "button", "Select all")
+      assert has_element?(view, "#bulk-settings button", "Apply to 2 selected")
+
+      params = %{"skip_members_only" => "true", "download_media" => "false", "custom_name" => "ignored"}
+      render_submit(view, "bulk_save", %{"settings" => params})
+
+      for source <- [first, second] do
+        assert %{download_media: false, skip_members_only: true} = updated = Repo.reload!(source)
+        assert updated.custom_name == source.custom_name
+      end
+
+      refute Repo.reload!(hidden).skip_members_only
+    end
+
+    test "rejects invalid changes and stale selections without partial updates", %{conn: conn} do
+      first = source_fixture()
+      second = source_fixture()
+      {:ok, view, _} = live_isolated(conn, IndexTableLive, session: create_session())
+      click_element(view, "button", "Bulk edit")
+      click_element(view, "button", "Select all")
+
+      params = %{"settings" => %{"enabled" => "false", "cookie_behaviour" => "invalid"}}
+      assert render_submit(view, "bulk_save", params) =~ "Nothing was changed"
+      assert Repo.reload!(first).enabled
+
+      Repo.delete!(second)
+      assert render_submit(view, "bulk_save", %{"settings" => %{"enabled" => "false"}}) =~ "Source list changed"
+      assert Repo.reload!(first).enabled
+    end
+  end
+
   describe "when testing sorting" do
     test "sorts by the custom_name by default", %{conn: conn} do
       source1 = source_fixture(custom_name: "Source_B")
