@@ -205,12 +205,28 @@ As pointed out in [#137](https://github.com/kieraneglin/pinchflat/issues/137), S
 
 If you change this setting and it works well for you, please leave a comment on [#137](https://github.com/kieraneglin/pinchflat/issues/137)! Doubly so if it does _not_ work well.
 
+### SQLite maintenance
+
+SQLite keeps freed pages for reuse. Check how much space is reusable with
+`docker compose exec pinchflat python3 /app/database.py`. This report leaves your data unchanged.
+
+To reclaim space, stop every instance using this database. Allow free space equal to three times the database size for a backup and [SQLite VACUUM](https://www.sqlite.org/lang_vacuum.html).
+
+```sh
+docker compose stop pinchflat
+docker compose run --rm --no-deps pinchflat python3 /app/database.py --compact
+docker compose start pinchflat
+```
+
+If there are free pages, the command saves a verified `.bak` next to the database before rebuilding it. Keep the backup until you have checked the result, then move it off the volume to reclaim the space. No compaction runs on a schedule.
+
 ### Environment variables
 
 | Name                        | Required? | Default                   | Notes                                                                                                                                     |
 | --------------------------- | --------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `TZ`                        | No        | `UTC`                     | Must follow IANA TZ format                                                                                                                |
 | `LOG_LEVEL`                 | No        | `debug`                   | Can be set to `info` but `debug` is strongly recommended                                                                                  |
+| `DATABASE_TIMEOUT_MS`       | No        | `15000`                   | Default database operation timeout in milliseconds. Increase for slow storage. SQLite's lock wait is separate.                            |
 | `UMASK`                     | No        | `022`                     | Unraid users may want to set this to `000`                                                                                                |
 | `TEMP_DOWNLOAD_PATH`        | No        |                           | Absolute path to a writable local directory for downloads and processing. Mount it separately from `/downloads`.                          |
 | `BASIC_AUTH_USERNAME`       | No        |                           | See [authentication docs](https://github.com/kieraneglin/pinchflat/wiki/Username-and-Password)                                            |
@@ -218,6 +234,7 @@ If you change this setting and it works well for you, please leave a comment on 
 | `EXPOSE_FEED_ENDPOINTS`     | No        | `false`                   | See [RSS feed docs](https://github.com/kieraneglin/pinchflat/wiki/Podcast-RSS-Feeds)                                                      |
 | `ENABLE_IPV6`               | No        | `false`                   | Setting to _any_ non-blank value will enable IPv6                                                                                         |
 | `JOURNAL_MODE`              | No        | `wal`                     | Set to `delete` if your config directory is stored on a network share (not recommended)                                                   |
+| `DATABASE_POOL_SIZE`        | No        | `5`                       | SQLite connections (1–5). Try 1 for frequent database busy errors. Reads then queue behind writes.                                        |
 | `TZ_DATA_DIR`               | No        | `/etc/elixir_tzdata_data` | The container path where the timezone database is stored                                                                                  |
 | `BASE_ROUTE_PATH`           | No        | `/`                       | The base path for route generation. Useful when running behind certain reverse proxies - prefixes must be stripped.                       |
 | `YT_DLP_WORKER_CONCURRENCY` | No        | `2`                       | The number of concurrent workers that use `yt-dlp` _per queue_. Set to 1 if you're getting IP limited, otherwise don't touch it           |
