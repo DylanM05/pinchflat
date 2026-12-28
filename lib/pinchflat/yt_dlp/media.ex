@@ -45,7 +45,10 @@ defmodule Pinchflat.YtDlp.Media do
     retry_opts = [socket_timeout: 120, retry_sleep: "http:exp=1:30", retry_sleep: "fragment:exp=1:30"]
     all_command_opts = [:no_simulate] ++ retry_opts ++ command_opts
 
-    with {:ok, output} <- backend_runner().run(url, :download, all_command_opts, "after_move:%()j", addl_opts),
+    # --skip-download never reaches after_move.
+    template = if :skip_download in command_opts, do: "before_dl:%()j", else: "after_move:%()j"
+
+    with {:ok, output} <- backend_runner().run(url, :download, all_command_opts, template, addl_opts),
          {:ok, parsed_json} <- Phoenix.json_library().decode(output) do
       {:ok, parsed_json}
     else
