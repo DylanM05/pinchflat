@@ -72,27 +72,40 @@
         checked={Map.has_key?(@selection || %{}, source.id)}
         class="mr-2 rounded"
       />
-      <.subtle_link href={~p"/sources/#{source.id}"}>
-        {source.custom_name}
-      </.subtle_link>
+      <span
+        class="mr-2 hidden h-9 w-9 items-center justify-center rounded-full bg-meta-4 text-sm text-blue-300 sm:inline-flex"
+        aria-hidden="true"
+      >
+        {String.first(source.custom_name)}
+      </span>
+      <span class="inline-block max-w-48 align-middle">
+        <.link
+          class="block truncate font-semibold hover:underline"
+          title={source.custom_name}
+          href={~p"/sources/#{source.id}"}
+        >
+          {source.custom_name}
+        </.link>
+        <.link class="text-sm text-bodydark hover:underline" href={~p"/sources/#{source.id}/#tab-downloaded"}>
+          <.localized_number number={source.downloaded_count} />
+          <.pluralize count={source.downloaded_count} word="video" />
+        </.link>
+      </span>
     </:col>
-    <:col :let={source} label="Pending" sort_key="pending_count">
-      <.subtle_link href={~p"/sources/#{source.id}/#tab-pending"}>
-        <.localized_number number={source.pending_count} />
-      </.subtle_link>
-    </:col>
-    <:col :let={source} label="Downloaded" sort_key="downloaded_count">
-      <.subtle_link href={~p"/sources/#{source.id}/#tab-downloaded"}>
-        <.localized_number number={source.downloaded_count} />
-      </.subtle_link>
-    </:col>
-    <:col :let={source} label="Size" sort_key="media_size_bytes">
-      <.readable_filesize byte_size={source.media_size_bytes} />
-    </:col>
-    <:col :let={source} label="Media Profile" sort_key="media_profile_name" class="truncate max-w-xs">
-      <.subtle_link href={~p"/media_profiles/#{source.media_profile_id}"}>
+    <:col :let={source} label="Profile" sort_key="media_profile_name" class="truncate max-w-xs">
+      <.link href={~p"/media_profiles/#{source.media_profile_id}"} class="hover:underline">
         {source.media_profile.name}
-      </.subtle_link>
+      </.link>
+    </:col>
+    <:col :let={source} label="Check">{frequency(source)}</:col>
+    <:col :let={source} label="Cookies" sort_key="cookie_behaviour">{cookies(source.cookie_behaviour)}</:col>
+    <:col :let={source} label="Downloads" sort_key="download_media">
+      <span class={[
+        "rounded-full px-2 py-1 text-xs font-semibold",
+        if(source.download_media, do: "bg-teal-400/10 text-teal-300", else: "bg-meta-4 text-bodydark")
+      ]}>
+        {if source.download_media, do: "On", else: "Off"}
+      </span>
     </:col>
     <:col :let={source} label="Enabled?" sort_key="enabled">
       <span :if={@selection}>{if source.enabled, do: "Yes", else: "No"}</span>
@@ -108,7 +121,8 @@
     </:col>
   </.table>
 
-  <section class="flex justify-center my-5">
+  <p class="px-4 py-3 text-sm">Enabled sources still check for new videos when downloads are off.</p>
+  <section :if={@total_pages > 1} class="flex justify-center my-5">
     <.live_pagination_controls page_number={@page} total_pages={@total_pages} />
   </section>
 </div>

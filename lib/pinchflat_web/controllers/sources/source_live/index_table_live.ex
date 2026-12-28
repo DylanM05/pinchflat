@@ -142,12 +142,23 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
     end
   end
 
-  defp sort_attr(:pending_count), do: dynamic([s, mp, dl, pe], pe.pending_count)
-  defp sort_attr(:downloaded_count), do: dynamic([s, mp, dl], dl.downloaded_count)
-  defp sort_attr(:media_size_bytes), do: dynamic([s, mp, dl], dl.media_size_bytes)
+  defp sort_attr(:cookie_behaviour), do: dynamic([s], s.cookie_behaviour)
+  defp sort_attr(:download_media), do: dynamic([s], s.download_media)
   defp sort_attr(:media_profile_name), do: dynamic([s, mp], fragment("? COLLATE NOCASE", mp.name))
   defp sort_attr(:custom_name), do: dynamic([s], fragment("? COLLATE NOCASE", s.custom_name))
   defp sort_attr(:enabled), do: dynamic([s], s.enabled)
+
+  defp frequency(%{fast_index: true}), do: "Every #{Source.fast_index_frequency()} min"
+  defp frequency(%{index_frequency_minutes: minutes}) when minutes <= 0, do: "Once"
+  defp frequency(%{index_frequency_minutes: 1440}), do: "Daily"
+  defp frequency(%{index_frequency_minutes: 10_080}), do: "Weekly"
+  defp frequency(%{index_frequency_minutes: 43_200}), do: "Monthly"
+  defp frequency(%{index_frequency_minutes: minutes}) when rem(minutes, 60) == 0, do: "Every #{div(minutes, 60)} h"
+  defp frequency(%{index_frequency_minutes: minutes}), do: "Every #{minutes} min"
+
+  defp cookies(:all_operations), do: "Always"
+  defp cookies(:when_needed), do: "When needed"
+  defp cookies(:disabled), do: "Off"
 
   defp set_sources(%{assigns: assigns} = socket) do
     sources =
@@ -164,18 +175,8 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
     downloaded_subquery =
       from(
         m in MediaItem,
-        select: %{downloaded_count: count(m.id), source_id: m.source_id, media_size_bytes: sum(m.media_size_bytes)},
+        select: %{downloaded_count: count(m.id), source_id: m.source_id},
         where: ^MediaQuery.downloaded(),
-        group_by: m.source_id
-      )
-
-    pending_subquery =
-      from(
-        m in MediaItem,
-        inner_join: s in assoc(m, :source),
-        inner_join: mp in assoc(s, :media_profile),
-        select: %{pending_count: count(m.id), source_id: m.source_id},
-        where: ^MediaQuery.pending(),
         group_by: m.source_id
       )
 
@@ -184,16 +185,9 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
       inner_join: mp in assoc(s, :media_profile),
       left_join: d in subquery(downloaded_subquery),
       on: d.source_id == s.id,
-      left_join: p in subquery(pending_subquery),
-      on: p.source_id == s.id,
-      on: d.source_id == s.id,
       where: is_nil(s.marked_for_deletion_at) and is_nil(mp.marked_for_deletion_at),
       preload: [media_profile: mp],
       select: map(s, ^Source.__schema__(:fields)),
-      select_merge: %{
-        downloaded_count: coalesce(d.downloaded_count, 0),
-        pending_count: coalesce(p.pending_count, 0),
-        media_size_bytes: coalesce(d.media_size_bytes, 0)
-      }
+      select_merge: %{downloaded_count: coalesce(d.downloaded_count, 0)}
   end
 end
