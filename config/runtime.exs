@@ -91,6 +91,13 @@ if config_env() == :prod do
   expose_feed_endpoints = String.length(System.get_env("EXPOSE_FEED_ENDPOINTS", "")) > 0
   # For testing alternate journal modes (see issue #137)
   journal_mode = String.to_existing_atom(System.get_env("JOURNAL_MODE", "wal"))
+
+  pool_size =
+    case System.get_env("DATABASE_POOL_SIZE", "5") do
+      size when size in ~w(1 2 3 4 5) -> String.to_integer(size)
+      _ -> raise ArgumentError, "DATABASE_POOL_SIZE must be between 1 and 5"
+    end
+
   # For running PF in a subdirectory via a reverse proxy
   base_route_path = System.get_env("BASE_ROUTE_PATH", "/")
   enable_ipv6 = String.length(System.get_env("ENABLE_IPV6", "")) > 0
@@ -116,6 +123,7 @@ if config_env() == :prod do
 
   config :pinchflat, Pinchflat.Repo,
     database: db_path,
+    pool_size: pool_size,
     journal_mode: journal_mode
 
   config :pinchflat, Pinchflat.PromEx, disabled: !enable_prometheus
