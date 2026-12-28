@@ -71,7 +71,14 @@ defmodule PinchflatWeb.Layouts do
 
       <ul x-cloak x-show="selected">
         <li :for={menu <- @submenu} class="text-bodydark2">
-          <.sidebar_link icon={menu[:icon]} text={menu[:text]} href={menu[:href]} target={menu[:target]} class="pl-10" />
+          <.sidebar_link
+            icon={menu[:icon]}
+            text={menu[:text]}
+            href={menu[:href]}
+            target={menu[:target]}
+            class="pl-10"
+            current={menu[:href] == @current_path}
+          />
         </li>
       </ul>
     </li>
@@ -92,12 +99,16 @@ defmodule PinchflatWeb.Layouts do
   attr :class, :string, default: ""
   attr :icon_class, :string, default: ""
 
+  attr :current, :boolean, default: false
+
   def sidebar_link(assigns) do
     ~H"""
     <.link
       href={@href}
       target={@target}
+      aria-current={@current && "page"}
       class={[
+        @current && "bg-meta-4 text-white",
         "font-medium",
         "group relative flex items-center gap-2.5 rounded-sm px-4 py-2 duration-300 ease-in-out",
         "duration-300 ease-in-out",

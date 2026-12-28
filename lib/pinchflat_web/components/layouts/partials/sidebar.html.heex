@@ -4,6 +4,7 @@
     "-translate-x-full absolute left-0 top-0 z-9999 flex h-screen w-65 flex-col overflow-y-hidden justify-between",
     "bg-black duration-300 ease-linear shadow-lg sm:shadow-none dark:bg-boxdark lg:static lg:translate-x-0"
   ]}
+  @keydown.escape.window="sidebarVisible = false"
   @click.outside="sidebarVisible = false"
 >
   <section>
@@ -12,7 +13,7 @@
         <img src={~p"/images/pinchflat-plus.png"} alt={Pinchflat.display_name()} class="w-full" />
       </a>
 
-      <button class="block mt-3 lg:hidden" @click.stop="sidebarVisible = !sidebarVisible">
+      <button aria-label="Close navigation" class="block mt-3 lg:hidden" @click.stop="sidebarVisible = !sidebarVisible">
         <.icon name="hero-arrow-left" class="fill-current" />
       </button>
     </div>
@@ -23,9 +24,20 @@
         </h3>
         <div class="flex flex-col justify-between">
           <ul class="mb-6 flex flex-col gap-1.5">
-            <.sidebar_item icon="hero-home" text="Home" href={~p"/"} />
-            <.sidebar_item icon="hero-tv" text="Sources" href={~p"/sources"} />
-            <.sidebar_item icon="hero-adjustments-vertical" text="Media Profiles" href={~p"/media_profiles"} />
+            <li :for={
+              {icon, label, path} <- [
+                {"hero-home", "Home", ~p"/"},
+                {"hero-tv", "Sources", ~p"/sources"},
+                {"hero-adjustments-vertical", "Media Profiles", ~p"/media_profiles"}
+              ]
+            }>
+              <.sidebar_link
+                icon={icon}
+                text={label}
+                href={path}
+                current={@conn.request_path == path or String.starts_with?(@conn.request_path, path <> "/")}
+              />
+            </li>
             <.sidebar_submenu
               icon="hero-cog-6-tooth"
               text="Config"
