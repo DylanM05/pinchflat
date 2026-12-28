@@ -57,10 +57,12 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     end
   end
 
-  test "pending explains failures and refreshes when a file appears", %{conn: conn} do
+  test "blocked downloads appear separately until a file is saved", %{conn: conn} do
     item = media_item_fixture(media_filepath: nil, last_error: "This video is available to this channel's members")
-    {:ok, view, html} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "pending"})
-    assert html =~ "Members only"
+    {:ok, _, pending} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "pending"})
+    refute pending =~ item.title
+    {:ok, view, html} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "blocked"})
+    assert html =~ "Membership required"
     {:ok, _} = Pinchflat.Media.update_media_item(item, %{media_filepath: "/downloads/now.mp4"})
     refute render_click(view, "reload_page") =~ item.title
   end

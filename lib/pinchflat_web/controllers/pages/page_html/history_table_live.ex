@@ -31,7 +31,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
           <:col :let={media_item} label="Title" class="max-w-xs">
             <section class="flex items-center space-x-1">
               <.download_error_link
-                :if={media_item.last_error}
+                :if={media_item.last_error && @media_state != "blocked"}
                 message={media_item.last_error}
                 href={~p"/sources/#{media_item.source_id}/media/#{media_item.id}"}
               />
@@ -45,8 +45,11 @@ defmodule Pinchflat.Pages.HistoryTableLive do
           <:col :let={media_item} label="Upload Date">
             {DateTime.to_date(media_item.uploaded_at)}
           </:col>
-          <:col :let={media_item} label="Indexed At">
+          <:col :let={media_item} :if={@media_state != "blocked"} label="Indexed At">
             {format_datetime(media_item.inserted_at)}
+          </:col>
+          <:col :let={media_item} :if={@media_state == "blocked"} label="Reason">
+            {hold_label(media_item.download_hold)}
           </:col>
           <:col :let={media_item} :if={@media_state == "pending"} label="Last issue" class="max-w-xs break-words">
             {if media_item.last_error, do: download_error_summary(media_item.last_error), else: "—"}
@@ -109,10 +112,12 @@ defmodule Pinchflat.Pages.HistoryTableLive do
     |> Repo.preload(:source)
   end
 
-  defp generate_base_query("pending") do
+  defp generate_base_query(state) when state in ["pending", "blocked"] do
+    filter = if state == "blocked", do: MediaQuery.blocked(), else: MediaQuery.pending()
+
     MediaQuery.new()
     |> MediaQuery.require_assoc(:media_profile)
-    |> where(^dynamic(^MediaQuery.pending()))
+    |> where(^filter)
     |> order_by(desc: :id)
   end
 

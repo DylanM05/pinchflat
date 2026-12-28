@@ -427,6 +427,27 @@ defmodule Pinchflat.MediaTest do
   end
 
   describe "pending_download?/1" do
+    test "holds access failures across indexing but leaves transient failures eligible" do
+      source = source_fixture()
+      attrs = media_attributes_return_fixture() |> Jason.decode!() |> YtDlpMedia.response_to_struct()
+      {:ok, item} = Media.create_media_item_from_backend_attrs(source, attrs)
+      {:ok, _} = Media.update_media_item(item, %{last_error: "Sign in to confirm you're not a bot"})
+      public = %{attrs | availability: "public"}
+      {:ok, _} = Media.create_media_item_from_backend_attrs(source, public)
+      assert Repo.reload!(item).download_hold == :verification
+      assert [] == Enum.to_list(Media.stream_pending_media_refs(source))
+      {:ok, _} = Media.update_media_item(Repo.reload!(item), %{last_error: "Connection timed out"})
+      assert Media.pending_download?(item)
+
+      {:ok, _} =
+        Media.update_media_item(Repo.reload!(item), %{last_error: "This video is available to this channel's members"})
+
+      refute Media.pending_download?(item)
+      {:ok, _} = Media.create_media_item_from_backend_attrs(source, public)
+      assert Media.pending_download?(item)
+      assert Repo.reload!(item).last_error == nil
+    end
+
     test "the membership filter is opt-in and independent of manual ignores" do
       source = source_fixture()
       item = media_item_fixture(source_id: source.id, media_filepath: nil, availability: "subscriber_only")

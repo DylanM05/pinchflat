@@ -12,7 +12,17 @@ defmodule Pinchflat.YtDlp.DownloadError do
     )
   end
 
-  def cookie_retry?(message) do
-    verification?(message) || members_only?(message) || String.contains?(message, "Sign in to confirm")
+  def hold(nil), do: nil
+
+  def hold(message) do
+    cond do
+      verification?(message) -> :verification
+      members_only?(message) -> :membership
+      String.contains?(message, "Sign in to confirm") -> :sign_in
+      String.contains?(message, "Video unavailable") -> :unavailable
+      true -> nil
+    end
   end
+
+  def cookie_retry?(message), do: hold(message) in [:verification, :membership, :sign_in]
 end

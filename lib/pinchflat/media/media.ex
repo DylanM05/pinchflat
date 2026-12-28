@@ -166,14 +166,28 @@ defmodule Pinchflat.Media do
     %MediaItem{}
     |> MediaItem.changeset(attrs)
     |> Repo.insert(
-      on_conflict: [
-        set:
-          attrs
-          |> Map.drop(@fields_to_drop_on_update)
-          |> Map.to_list()
-      ],
+      on_conflict: index_update(attrs),
       conflict_target: [:source_id, :media_id]
     )
+  end
+
+  defp index_update(attrs) do
+    fields = attrs |> Map.drop(@fields_to_drop_on_update) |> Map.to_list()
+
+    # Public early-access videos can resume automatically. Public metadata
+    # alone doesn't resolve a sign-in challenge for this server.
+    if attrs[:availability] in ["public", "unlisted"] do
+      from m in MediaItem,
+        update: [set: ^fields],
+        update: [
+          set: [
+            download_hold: fragment("NULLIF(?, 'membership')", m.download_hold),
+            last_error: fragment("CASE WHEN ? = 'membership' THEN NULL ELSE ? END", m.download_hold, m.last_error)
+          ]
+        ]
+    else
+      [set: fields]
+    end
   end
 
   @doc """

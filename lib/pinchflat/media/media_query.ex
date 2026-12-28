@@ -132,7 +132,10 @@ defmodule Pinchflat.Media.MediaQuery do
     )
   end
 
-  def pending do
+  def pending, do: dynamic([mi], ^eligible() and is_nil(mi.download_hold))
+  def blocked, do: dynamic([mi], ^eligible() and not is_nil(mi.download_hold))
+
+  defp eligible do
     dynamic(
       [mi],
       not (^downloaded()) and

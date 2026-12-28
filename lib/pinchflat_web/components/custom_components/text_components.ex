@@ -168,6 +168,11 @@ defmodule PinchflatWeb.CustomComponents.TextComponents do
     """
   end
 
+  def hold_label(:membership), do: "Membership required"
+  def hold_label(:verification), do: "YouTube verification"
+  def hold_label(:sign_in), do: "Sign-in required"
+  def hold_label(:unavailable), do: "Video unavailable"
+
   def download_error_summary(message) do
     cond do
       DownloadError.verification?(message) -> "YouTube requires verification. Open this video for help."
