@@ -29,6 +29,7 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     assert [{%{title: "First"}, 1}, _] = DownloadQueue.snapshot("available", 1).rows
     assert Repo.reload!(first).priority == 0
 
+    view |> element("#queued-#{next.id} button[phx-click=details]") |> render_click()
     view |> element("button[phx-click=remove][phx-value-id='#{next.id}']") |> render_click()
     assert Repo.reload!(next).state == "cancelled"
     refute render(view) =~ "Job ##{next.id}"
@@ -40,7 +41,7 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     running |> Ecto.Changeset.change(state: "executing", attempted_at: DateTime.utc_now()) |> Repo.update!()
     {:ok, view, html} = live_isolated(conn, DownloadQueueLive)
     assert html =~ "No downloads in this view"
-    assert render_click(view, "filter", %{"state" => "executing"}) =~ "Running job"
+    assert html =~ "Running job"
     assert {:ok, 0} = DownloadQueue.change_job("remove", running.id)
     assert Repo.reload!(running).state == "executing"
 
@@ -54,7 +55,8 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     job |> Ecto.Changeset.change(state: "executing", attempted_at: DateTime.utc_now()) |> Repo.update!()
     {:ok, view, html} = live_isolated(conn, DownloadQueueLive)
     refute html =~ "Stream progress"
-    assert render_click(view, "filter", %{"state" => "executing"}) =~ "Preparing"
+    assert html =~ "Preparing"
+    assert render_click(view, "filter", %{"state" => "scheduled"}) =~ "Test video"
 
     Progress.track(job.id, fn ->
       data = %{status: :downloading, downloaded: 1024, total: 4096, speed: 512.5, eta: 65}
@@ -63,10 +65,14 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
       assert has_element?(view, "progress[aria-label='Stream progress for Test video'][value='25']")
       assert html =~ "25%"
       assert html =~ "513"
-      assert has_element?(view, "td span", "/s")
+      assert has_element?(view, "span", "/s total")
       assert html =~ "ETA 1m 5s"
 
-      Progress.update(%{data | total: nil, eta: nil, speed: nil})
+      Registry.update_value(Progress, job.id, &%{&1 | changed_at: &1.changed_at - 125})
+      assert render_click(view, "reload_page") =~ "Waiting for data"
+      refute render(view) =~ "/s total"
+
+      Progress.update(%{data | downloaded: 2048, total: nil, eta: nil, speed: nil})
       html = render_click(view, "reload_page")
       assert html =~ "downloaded"
       refute html =~ "ETA"

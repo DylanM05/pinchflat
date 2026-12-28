@@ -1,6 +1,69 @@
-<section id="download-queue" phx-hook="RefreshVisible">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="flex flex-wrap gap-2">
+<section id="download-queue" phx-hook="RefreshVisible" class="space-y-4">
+  <p :if={@message} role="status" class="text-sm text-white">{@message}</p>
+  <p :if={@queue && @queue.paused} class="text-sm text-amber-400">
+    Queue paused. Running downloads will finish. New downloads will wait until you resume or restart.
+  </p>
+  <div class="rounded-lg border border-strokedark bg-boxdark">
+    <header class="flex flex-wrap items-center gap-3 px-4 py-3">
+      <h2 class="mr-auto text-lg font-semibold text-white">
+        Running <span class="ml-1 rounded bg-meta-4 px-2 py-1 text-xs">{length(@running)}</span>
+      </h2>
+      <span :if={@speed > 0} class="text-sm"><.readable_filesize byte_size={@speed} />/s total</span>
+      <button
+        :if={@queue}
+        type="button"
+        class="rounded border border-bodydark2 px-3 py-2 text-sm text-white hover:bg-meta-4"
+        phx-click={if @queue.paused, do: "resume", else: "pause"}
+      >
+        <.icon name={if @queue.paused, do: "hero-play", else: "hero-pause"} class="h-4 w-4" />
+        {if @queue.paused, do: "Resume", else: "Pause"} <span class="hidden sm:inline">downloads</span>
+      </button>
+    </header>
+    <div
+      :for={{job, _} <- @running}
+      id={"running-#{job.id}"}
+      class="flex flex-wrap items-center gap-3 border-t border-strokedark p-4"
+    >
+      <% sample = @progress[job.id] %>
+      <span
+        aria-hidden="true"
+        class="hidden h-9 w-9 items-center justify-center rounded-full bg-meta-4 text-blue-300 sm:flex"
+      >
+        {String.first(job.source)}
+      </span>
+      <div class="min-w-0 flex-1">
+        <.link
+          href={~p"/sources/#{job.source_id}/media/#{job.media_id}"}
+          title={job.title}
+          class="block truncate font-semibold text-white hover:underline"
+        >
+          {job.title}
+        </.link>
+        <div class="truncate text-sm">
+          {job.source} · {case sample do
+            nil -> "Preparing"
+            %{status: :finished} -> "Processing stream"
+            %{status: :waiting} -> "Waiting for data"
+            _ -> "Downloading"
+          end}
+        </div>
+      </div>
+      <div :if={sample && sample.status != :finished} class="order-last w-full sm:order-none sm:w-2/5">
+        <Pinchflat.Pages.DownloadQueueLive.stream_progress data={sample} title={job.title} />
+      </div>
+      <button
+        phx-click="details"
+        phx-value-id={job.id}
+        aria-label={"Transfer details for #{job.title}"}
+        class="p-2 hover:text-white"
+      >
+        <.icon name="hero-chevron-right" />
+      </button>
+    </div>
+    <p :if={@running == []} class="border-t border-strokedark p-4 text-sm">No active transfers.</p>
+  </div>
+  <div class="rounded-lg border border-strokedark bg-boxdark">
+    <div class="flex flex-wrap gap-4 px-4">
       <button
         :for={{state, label} <- @filters}
         type="button"
@@ -8,85 +71,87 @@
         phx-value-state={state}
         aria-pressed={@state == state}
         class={[
-          "px-3 py-2 rounded text-sm",
-          if(@state == state, do: "bg-primary text-white", else: "bg-meta-4 hover:text-white")
+          "border-b-2 py-4 text-sm font-semibold hover:text-white",
+          if(@state == state, do: "border-primary text-white", else: "border-transparent")
         ]}
       >
-        {label} <.localized_number number={Map.get(@counts, state, 0)} />
+        {label} <span class="ml-1 rounded bg-meta-4 px-1.5 py-1 text-xs">{Map.get(@counts, state, 0)}</span>
       </button>
     </div>
-    <div class="flex items-center gap-3">
+    <p :if={@rows == []} class="border-t border-strokedark p-4 text-sm">No downloads in this view.</p>
+    <div
+      :for={{job, position} <- @rows}
+      id={"queued-#{job.id}"}
+      class="flex items-center gap-3 border-t border-strokedark px-4 py-3 text-sm"
+    >
+      <span :if={@state == "available"} class="w-5 text-center tabular-nums">{position}</span>
+      <div class="min-w-0 flex-1">
+        <.link
+          href={~p"/sources/#{job.source_id}/media/#{job.media_id}"}
+          title={job.title}
+          class="block truncate font-semibold text-white hover:underline"
+        >
+          {job.title}
+        </.link>
+        <div>
+          {job.source} <span :if={@state != "available"}>· <.datetime_in_zone datetime={job.scheduled_at} /></span>
+        </div>
+      </div>
+      <span :if={@state == "available" && position == 1}>Next</span>
       <button
-        :if={@queue}
-        type="button"
-        class="text-white underline"
-        phx-click={if @queue.paused, do: "resume", else: "pause"}
+        :if={@state == "available" && position > 1 && job.priority > 0}
+        phx-click="prioritize"
+        phx-value-id={job.id}
+        aria-label={"Prioritize #{job.title}"}
+        title="Raise to highest priority"
+        class="p-2 hover:text-white"
       >
-        {if @queue.paused, do: "Resume downloads", else: "Pause downloads"}
+        <.icon name="hero-arrow-up" />
       </button>
-      <.icon_button icon_name="hero-arrow-path" class="h-10 w-10" phx-click="reload_page" tooltip="Refresh" />
+      <button :if={@state != "available"} phx-click="retry" phx-value-id={job.id} class="text-white hover:underline">
+        Queue now
+      </button>
+      <button
+        phx-click="details"
+        phx-value-id={job.id}
+        aria-label={"Job details for #{job.title}"}
+        class="p-2 hover:text-white"
+      >
+        <.icon name="hero-ellipsis-horizontal" />
+      </button>
     </div>
+    <section :if={@total_pages > 1} class="flex justify-center py-4">
+      <.live_pagination_controls page_number={@page} total_pages={@total_pages} />
+    </section>
   </div>
-  <p class="my-3 text-sm">
-    <strong :if={@queue && @queue.paused} class="text-white">Paused until resumed or restarted.</strong>
-    Pausing lets running downloads finish. Up next follows priority, scheduled time, then job ID.
-  </p>
-  <p :if={@message} role="status" class="mb-3 text-white">{@message}</p>
-  <p :if={@rows == []} class="py-5 text-center">No downloads in this view.</p>
-  <div :if={@rows != []} class="overflow-x-auto">
-    <.table rows={@rows} table_class="text-white">
-      <:col :let={{_, position}} label="#">{position}</:col>
-      <:col :let={{job, _}} label="Video" class="max-w-xs">
-        <div class="truncate">
-          <.subtle_link href={~p"/sources/#{job.source_id}/media/#{job.media_id}"}>{job.title}</.subtle_link>
-        </div>
-        <div class="truncate text-sm text-bodydark">{job.source} · Job #{job.id}</div>
-        <div :if={job.error} class="text-sm text-amber-400">Last error · {download_error_summary(job.error)}</div>
-      </:col>
-      <:col :let={{job, _}} :if={@state == "executing"} label="Stream progress">
-        <%= case @progress[job.id] do %>
-          <% nil -> %>
-            Preparing
-          <% %{status: :finished} -> %>
-            Processing stream
-          <% data -> %>
-            <Pinchflat.Pages.DownloadQueueLive.stream_progress data={data} title={job.title} />
-        <% end %>
-      </:col>
-      <:col :let={{job, _}} :if={@state != "executing"} label="Priority">
-        {if job.priority == 0, do: "Highest", else: job.priority}
-      </:col>
-      <:col :let={{job, _}} label="Attempts">{job.attempt} / {job.max_attempts}</:col>
-      <:col :let={{job, _}} label={if @state == "executing", do: "Started", else: "Scheduled"}>
-        <.datetime_in_zone :if={@state == "executing"} datetime={job.attempted_at || job.scheduled_at} />
-        <.datetime_in_zone :if={@state != "executing"} datetime={job.scheduled_at} />
-      </:col>
-      <:col :let={{job, _}} :if={@state != "executing"} label="Actions">
-        <div class="flex gap-3 whitespace-nowrap text-sm">
-          <button
-            :if={@state == "available" && job.priority > 0}
-            phx-click="prioritize"
-            phx-value-id={job.id}
-            class="underline"
-          >
-            Prioritize
-          </button>
-          <button :if={@state != "available"} phx-click="retry" phx-value-id={job.id} class="underline">
-            Queue now
-          </button>
-          <button
-            phx-click="remove"
-            phx-value-id={job.id}
-            data-confirm="Remove this job? Future indexing can queue it again."
-            class="underline"
-          >
-            Remove
-          </button>
-        </div>
-      </:col>
-    </.table>
-  </div>
-  <section :if={@total_pages > 1} class="flex justify-center mt-5">
-    <.live_pagination_controls page_number={@page} total_pages={@total_pages} />
-  </section>
+  <.modal
+    :for={{job, _} <- Enum.filter(@running ++ @rows, fn {job, _} -> to_string(job.id) == @detail end)}
+    id={"job-#{job.id}"}
+    show
+    on_cancel={JS.push("close")}
+  >
+    <h2 id={"job-#{job.id}-title"} class="text-xl text-white">{job.title}</h2>
+    <p id={"job-#{job.id}-description"}>{job.source} · Job #{job.id}</p>
+    <p class="mt-4">Attempt {job.attempt} of {job.max_attempts} · Priority {job.priority}</p>
+    <p :if={Map.has_key?(@progress, job.id)}>
+      Started <.datetime_in_zone datetime={job.attempted_at || job.scheduled_at} />
+    </p>
+    <p :if={!Map.has_key?(@progress, job.id)}>Scheduled <.datetime_in_zone datetime={job.scheduled_at} /></p>
+    <div :if={@progress[job.id] && @progress[job.id].status != :finished} class="my-4">
+      <Pinchflat.Pages.DownloadQueueLive.stream_progress data={@progress[job.id]} title={job.title} />
+      <p :if={@progress[job.id].status == :waiting} class="mt-2 text-sm">
+        Waiting for data. This transfer is still open and has not been queued again.
+      </p>
+    </div>
+    <p :if={job.error} class="mt-2 text-amber-400">Last error · {download_error_summary(job.error)}</p>
+    <button
+      :if={!Map.has_key?(@progress, job.id)}
+      phx-click="remove"
+      phx-value-id={job.id}
+      data-confirm="Remove this job? Future indexing can queue it again."
+      class="mt-5 underline"
+    >
+      Remove from queue
+    </button>
+  </.modal>
 </section>
