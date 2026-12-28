@@ -40,7 +40,10 @@ defmodule Pinchflat.YtDlp.Media do
   Returns {:ok, map()} | {:error, any, ...}.
   """
   def download(url, command_opts \\ [], addl_opts \\ []) do
-    all_command_opts = [:no_simulate] ++ command_opts
+    # Bound idle socket reads, never the job's age or transfer rate. Let yt-dlp
+    # resume the current file or fragment before Oban sees a failed attempt.
+    retry_opts = [socket_timeout: 120, retry_sleep: "http:exp=1:30", retry_sleep: "fragment:exp=1:30"]
+    all_command_opts = [:no_simulate] ++ retry_opts ++ command_opts
 
     with {:ok, output} <- backend_runner().run(url, :download, all_command_opts, "after_move:%()j", addl_opts),
          {:ok, parsed_json} <- Phoenix.json_library().decode(output) do

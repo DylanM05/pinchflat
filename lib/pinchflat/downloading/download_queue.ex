@@ -39,6 +39,19 @@ defmodule Pinchflat.Downloading.DownloadQueue do
     page = NumberUtils.clamp(page, 1, total_pages)
     offset = (page - 1) * @limit
 
+    running = if Map.has_key?(counts, "executing"), do: rows("executing", 0, counts["executing"]), else: []
+
+    %{
+      counts: counts,
+      rows: rows(state, offset, @limit),
+      running: running,
+      page: page,
+      total_pages: total_pages,
+      queue: Oban.check_queue(queue: :media_fetching)
+    }
+  end
+
+  defp rows(state, offset, limit) do
     # Match Oban.Engines.Lite.fetch_jobs/3 for runnable jobs. Future jobs
     # aren't in that ordering until Oban makes them available.
     order =
@@ -48,7 +61,7 @@ defmodule Pinchflat.Downloading.DownloadQueue do
         _ -> [:scheduled_at, :id]
       end
 
-    rows =
+    query =
       from(j in jobs(),
         join: t in Task,
         on: t.job_id == j.id,
@@ -56,7 +69,7 @@ defmodule Pinchflat.Downloading.DownloadQueue do
         join: s in assoc(m, :source),
         where: j.state == ^state,
         order_by: ^order,
-        limit: @limit,
+        limit: ^limit,
         offset: ^offset,
         select: %{
           id: j.id,
@@ -72,10 +85,10 @@ defmodule Pinchflat.Downloading.DownloadQueue do
           source_id: s.id
         }
       )
-      |> Repo.all()
-      |> Enum.with_index(offset + 1)
 
-    %{counts: counts, rows: rows, page: page, total_pages: total_pages, queue: Oban.check_queue(queue: :media_fetching)}
+    query
+    |> Repo.all()
+    |> Enum.with_index(offset + 1)
   end
 
   # Scope each mutation by worker and current state so a stale click
