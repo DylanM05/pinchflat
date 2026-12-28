@@ -173,6 +173,35 @@ defmodule PinchflatWeb.CustomComponents.TextComponents do
   def hold_label(:sign_in), do: "Sign-in required"
   def hold_label(:unavailable), do: "Video unavailable"
 
+  def upcoming?(%{last_error: "Media item #" <> message}),
+    do: String.contains?(message, "isn't suitable for download yet")
+
+  def upcoming?(_), do: false
+
+  def pending_status(item, source, states) do
+    case states[item.id] do
+      "executing" ->
+        "Downloading"
+
+      "available" ->
+        "Queued"
+
+      "retryable" ->
+        "Retrying"
+
+      "scheduled" ->
+        "Scheduled"
+
+      nil ->
+        cond do
+          !source.enabled || !source.download_media -> "Downloads off"
+          upcoming?(item) -> "Upcoming or processing"
+          item.last_error -> "Last attempt failed"
+          true -> "Waiting for indexing"
+        end
+    end
+  end
+
   def download_error_summary(message) do
     cond do
       DownloadError.verification?(message) -> "YouTube requires verification. Open this video for help."
