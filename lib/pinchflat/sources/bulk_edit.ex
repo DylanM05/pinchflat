@@ -6,17 +6,19 @@ defmodule Pinchflat.Sources.BulkEdit do
   alias Pinchflat.Sources
   alias Pinchflat.Sources.Source
 
-  @fields ~w(cookie_behaviour enabled download_media skip_members_only)
+  @fields ~w(cookie_behaviour enabled download_media skip_members_only)a
+  @snapshot [:custom_name | @fields]
 
   def select_all do
     editable()
-    |> select([s], map(s, [:id, :cookie_behaviour, :enabled, :download_media, :skip_members_only]))
+    |> select([s], map(s, ^[:id | @snapshot]))
     |> Repo.all()
     |> Map.new(&{&1.id, &1})
   end
 
-  def update(ids, params) do
-    changes = params |> Map.take(@fields) |> Map.reject(fn {_, value} -> value == "" end)
+  def update(selection, params) do
+    ids = Map.keys(selection)
+    changes = params |> Map.take(Enum.map(@fields, &to_string/1)) |> Map.reject(fn {_, value} -> value == "" end)
 
     if ids == [] or map_size(changes) == 0 or not Enum.all?(changes, &valid?/1) do
       {:error, :invalid}
@@ -26,6 +28,8 @@ defmodule Pinchflat.Sources.BulkEdit do
         if length(sources) != length(ids), do: Repo.rollback(:stale)
 
         Enum.each(sources, fn source ->
+          if Map.take(source, @snapshot) != Map.take(selection[source.id], @snapshot), do: Repo.rollback(:stale)
+
           case Sources.update_download_settings(source, changes) do
             {:ok, _} -> :ok
             {:error, _} -> Repo.rollback(:invalid)
