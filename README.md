@@ -101,6 +101,20 @@ Run `bash tooling/check_upgrade.sh pinchflat-maintenance:release` to test an upg
 
 Run `MIX_ENV=test mix run --no-start tooling/index_memory.exs 50000` in the development environment to compare collection parsing with the old implementation. It checks that both paths produce the same record count and rolling hash. The reported peak samples cover the Elixir VM during replay. They exclude the downloader, database writes and file watcher.
 
+### Investigating memory during indexing
+
+To see which process grows during a scan, run this on the Docker host. Replace `pinchflat` with your container name. Stop sampling with Ctrl+C. The output omits command arguments, video URLs and cookie paths.
+
+```sh
+docker exec pinchflat sh -c 'while :; do
+  date -u
+  ps -C beam.smp,yt-dlp,deno,ffmpeg -o pid,ppid,pgid,etimes,rss,comm
+  sleep 30
+done'
+```
+
+RSS is resident memory in KiB. Compare the same PID over time. A standalone yt-dlp launcher and its worker normally share a process group (PGID). After cancelling a scan, check whether that group disappears. Several groups can be active when multiple jobs are running. For a report, include the app and yt-dlp versions, whether the scan was forced, and the samples around the spike.
+
 ### Unraid
 
 Simply search for Pinchflat in the Community Apps store!

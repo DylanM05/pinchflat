@@ -11,6 +11,40 @@ defmodule Pinchflat.Utils.CliUtilsTest do
     test "sets the current directory to the tmp dir" do
       assert {"/tmp/test/tmpfiles\n", 0} = CliUtils.wrap_cmd("pwd", [])
     end
+
+    test "preserves the command's nonzero exit status" do
+      assert {"partial", 101} = CliUtils.wrap_cmd("bash", ["-c", "printf partial; exit 101"])
+    end
+
+    test "closing the job port stops the launcher and its worker" do
+      assert_cancelled(~S(sleep 15 & echo "$$ $!"; wait))
+    end
+
+    test "cancellation also stops a command that ignores SIGTERM" do
+      assert_cancelled(~S(trap '' TERM; sleep 15 & echo "$$ $!"; wait))
+    end
+  end
+
+  defp assert_cancelled(script) do
+    wrapper = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
+    port = Port.open({:spawn_executable, wrapper}, [:binary, :exit_status, args: ["bash", "-c", script]])
+
+    assert_receive {^port, {:data, pids}}, 2_000
+    [launcher, worker] = String.split(pids)
+    assert running?(launcher) and running?(worker)
+    Port.close(port)
+
+    assert Enum.any?(1..150, fn _ ->
+             Process.sleep(20)
+             not running?(launcher) and not running?(worker)
+           end)
+  end
+
+  defp running?(pid) do
+    case File.read("/proc/#{pid}/status") do
+      {:ok, status} -> not String.contains?(status, "State:\tZ")
+      {:error, :enoent} -> false
+    end
   end
 
   describe "parse_options/1" do

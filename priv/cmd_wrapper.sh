@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
 
-# This script is a wrapper for other programs
-# that ensures they are killed when stdin closes
-# (eg: a job terminates)
+# The standalone yt-dlp launcher spawns a separate worker. Keep the entire
+# command in its own process group, separate from the wrapper and the VM.
+setsid -- "$@" </dev/null &
+command_pid=$!
 
-# Start the program in the background
-exec "$@" &
-pid1=$!
-
-# Silence warnings from here on
+# Only the watcher reads the job's port. Leave stdout and stderr to the command.
 exec >/dev/null 2>&1
+while IFS= read -r; do :; done <&0 &
+watcher_pid=$!
 
-# Read from stdin in the background and
-# kill running program when stdin closes
-exec 0<&0 $(
-  while read; do :; done
-  kill -KILL $pid1
-) &
-pid2=$!
+wait -n -p finished "$command_pid" "$watcher_pid"
+status=$?
+if [[ $finished == "$command_pid" ]]; then
+  kill "$watcher_pid"
+  wait "$watcher_pid"
+  exit "$status"
+fi
 
-# Clean up
-wait $pid1
-ret=$?
-kill -KILL $pid2
-exit $ret
+# The port closed. Give yt-dlp time to reap its worker and clean up its
+# extraction directory. Cancellation can also race the initial setsid call.
+kill -TERM -- "-$command_pid" || kill -TERM "$command_pid"
+for _ in {1..20}; do
+  kill -0 -- "-$command_pid" || break
+  sleep 0.05
+done
+kill -KILL -- "-$command_pid"
+wait "$command_pid"
+exit "$?"
