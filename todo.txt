@@ -1,0 +1,31 @@
+Pinchflat+ upstream backlog
+
+Priority 3
+
+[ ] Limit the first index to the newest N videos. Keep full indexing as the default.
+    https://github.com/kieraneglin/pinchflat/issues/850
+[ ] Pause and resume downloads without losing queued work.
+    https://github.com/kieraneglin/pinchflat/issues/711
+[ ] Show actual download progress in the queue.
+    https://github.com/kieraneglin/pinchflat/issues/674
+[ ] Search and filter sources.
+    https://github.com/kieraneglin/pinchflat/pull/915
+[ ] Select or pin a yt-dlp version.
+    https://github.com/kieraneglin/pinchflat/pull/858
+[ ] Create multiple sources at once.
+    https://github.com/kieraneglin/pinchflat/issues/817
+[ ] Apply cookie settings to multiple sources and test authentication without
+    displaying cookie values. Requested for Pinchflat+.
+
+Skip / Consider
+
+Reconsider automatic retries after 30 minutes. Long downloads may still be running.
+    https://github.com/kieraneglin/pinchflat/pull/860
+Review major dependency upgrades individually so regressions are easier to isolate.
+    https://github.com/kieraneglin/pinchflat/pull/916
+Skip duplicate queue controls. Compare any missing features with the existing queue.
+    https://github.com/kieraneglin/pinchflat/pull/859
+Already addressed by handling downloads without thumbnails and retrying with cookies.
+    https://github.com/kieraneglin/pinchflat/issues/889
+Already addressed by the per-source members-only filter.
+    https://github.com/kieraneglin/pinchflat/issues/648
