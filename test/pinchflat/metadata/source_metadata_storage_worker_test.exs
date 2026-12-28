@@ -27,6 +27,27 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorkerTest do
   end
 
   describe "perform/1" do
+    test "retries unavailable source details without fetching metadata" do
+      source = source_fixture()
+
+      for result <- [{:error, "unexpected end of string"}, {:ok, ""}, {:ok, "[]"}, {:ok, "{}"}] do
+        expect(YtDlpRunnerMock, :run, fn _, :get_source_details, _, _, _ -> result end)
+        assert {:error, :source_metadata_unavailable} = perform_job(SourceMetadataStorageWorker, %{id: source.id})
+      end
+    end
+
+    test "preserves the previous description when metadata cannot be read" do
+      source = source_fixture(description: "Existing description")
+
+      for result <- [{:ok, "{"}, {:ok, "null"}, {:error, "failed", 1}] do
+        expect(YtDlpRunnerMock, :run, fn _, :get_source_details, _, _, _ -> {:ok, source_details_return_fixture()} end)
+        expect(YtDlpRunnerMock, :run, fn _, :get_source_metadata, _, _, _ -> result end)
+
+        assert {:error, :source_metadata_unavailable} = perform_job(SourceMetadataStorageWorker, %{id: source.id})
+        assert Repo.reload!(source).description == "Existing description"
+      end
+    end
+
     test "won't call itself in an infinite loop" do
       stub(YtDlpRunnerMock, :run, fn
         _url, :get_source_details, _opts, _ot, _addl -> {:ok, source_details_return_fixture()}

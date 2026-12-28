@@ -42,16 +42,26 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorker do
   is updated - this can take an unknown amount of time so don't rely on this
   data being here before, say, the first indexing or downloading task is complete.
 
-  Returns :ok
+  Returns :ok or a retryable error when yt-dlp cannot provide the source data.
   """
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"id" => source_id}}) do
     source = Repo.preload(Sources.get_source!(source_id), [:metadata, :media_profile])
-    series_directory = determine_series_directory(source)
 
-    {source_metadata, source_image_attrs, metadata_image_attrs} =
-      fetch_source_metadata_and_images(series_directory, source)
+    with {:ok, %{filepath: path}} when is_binary(path) and path != "" <- fetch_source_details(source),
+         {:ok, metadata} when is_map(metadata) <- fetch_metadata_for_source(source) do
+      store_metadata(source, path, metadata)
+    else
+      _ -> {:error, :source_metadata_unavailable}
+    end
+  rescue
+    Ecto.NoResultsError -> Logger.info("#{__MODULE__} discarded: source #{source_id} not found")
+    Ecto.StaleEntryError -> Logger.info("#{__MODULE__} discarded: source #{source_id} stale")
+  end
 
+  defp store_metadata(source, path, source_metadata) do
+    series_directory = determine_series_directory(path)
+    {source_image_attrs, metadata_image_attrs} = store_images(series_directory, source, source_metadata)
     source_metadata_filepath = MetadataFileHelpers.compress_and_store_metadata_for(source, source_metadata)
 
     Sources.update_source(
@@ -70,32 +80,30 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorker do
     )
 
     :ok
-  rescue
-    Ecto.NoResultsError -> Logger.info("#{__MODULE__} discarded: source #{source_id} not found")
-    Ecto.StaleEntryError -> Logger.info("#{__MODULE__} discarded: source #{source_id} stale")
   end
 
-  defp fetch_source_metadata_and_images(series_directory, source) do
+  defp store_images(series_directory, source, metadata) do
     metadata_directory = MetadataFileHelpers.metadata_directory_for(source)
 
-    {:ok, metadata} = fetch_metadata_for_source(source)
     metadata_image_attrs = SourceImageParser.store_source_images(metadata_directory, metadata)
 
     if source.media_profile.download_source_images && series_directory do
       source_image_attrs = SourceImageParser.store_source_images(series_directory, metadata)
 
-      {metadata, source_image_attrs, metadata_image_attrs}
+      {source_image_attrs, metadata_image_attrs}
     else
-      {metadata, %{}, metadata_image_attrs}
+      {%{}, metadata_image_attrs}
     end
   end
 
-  defp determine_series_directory(source) do
+  defp fetch_source_details(source) do
     output_path = DownloadOptionBuilder.build_output_path_for(source)
     runner_opts = [output: output_path]
     addl_opts = [use_cookies: Sources.use_cookies?(source, :metadata)]
-    {:ok, %{filepath: filepath}} = MediaCollection.get_source_details(source.original_url, runner_opts, addl_opts)
+    MediaCollection.get_source_details(source.original_url, runner_opts, addl_opts)
+  end
 
+  defp determine_series_directory(filepath) do
     case MetadataFileHelpers.series_directory_from_media_filepath(filepath) do
       {:ok, series_directory} -> series_directory
       {:error, _} -> nil

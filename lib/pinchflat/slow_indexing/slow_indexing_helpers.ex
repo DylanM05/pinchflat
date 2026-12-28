@@ -88,7 +88,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     - `was_forced`: Whether the indexing was forced by the user
     - `collect_results`: Set to false to discard each result after insertion and return :ok.
 
-  Returns [%MediaItem{} | %Ecto.Changeset{}]
+  Returns [%MediaItem{} | %Ecto.Changeset{}], :ok or {:error, :source_index_unavailable}
   """
   def index_and_enqueue_download_for_media_items(%Source{} = source, opts \\ []) do
     # The media_profile is needed to determine the quality options to _then_ determine a more
@@ -97,8 +97,10 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     path = FilesystemUtils.generate_metadata_tmpfile(:json)
 
     try do
-      {:ok, media_attributes} = setup_file_watcher_and_kickoff_indexing(source, path, opts)
-      persist_index(Repo.reload!(source), media_attributes, opts)
+      case setup_file_watcher_and_kickoff_indexing(source, path, opts) do
+        {:ok, media_attributes} -> persist_index(Repo.reload!(source), media_attributes, opts)
+        _ -> {:error, :source_index_unavailable}
+      end
     after
       File.rm(path)
     end
