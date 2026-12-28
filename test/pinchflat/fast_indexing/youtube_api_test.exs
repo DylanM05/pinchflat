@@ -64,6 +64,23 @@ defmodule Pinchflat.FastIndexing.YoutubeApiTest do
       YoutubeApi.get_recent_media_ids(source)
     end
 
+    test "uses a remaining key when the configured list shrinks", %{source: source} do
+      expect(HTTPClientMock, :get, fn url, _headers ->
+        assert url =~ "key=key1"
+        {:ok, "{}"}
+      end)
+
+      assert {:ok, []} = YoutubeApi.get_recent_media_ids(source)
+      Settings.set(youtube_api_key: "key2")
+
+      expect(HTTPClientMock, :get, fn url, _headers ->
+        assert url =~ "key=key2"
+        {:ok, "{}"}
+      end)
+
+      assert {:ok, []} = YoutubeApi.get_recent_media_ids(source)
+    end
+
     test "calls the expected URL", %{source: source} do
       expect(HTTPClientMock, :get, fn url, headers ->
         api_base = "https://youtube.googleapis.com/youtube/v3/playlistItems"
@@ -110,6 +127,26 @@ defmodule Pinchflat.FastIndexing.YoutubeApiTest do
       end)
 
       assert {:ok, ["test_1", "test_2"]} = YoutubeApi.get_recent_media_ids(source)
+    end
+
+    test "keeps keys out of logs when saving settings and making requests", %{source: source} do
+      key = "private-test-key"
+      previous_level = Logger.level()
+      on_exit(fn -> Logger.configure(level: previous_level) end)
+      Logger.configure(level: :debug)
+
+      expect(HTTPClientMock, :get, fn url, _headers -> {:error, url} end)
+
+      logs =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, ^key} = Settings.set(youtube_api_key: key)
+          assert {:error, _} = YoutubeApi.get_recent_media_ids(source)
+        end)
+
+      assert logs =~ "YouTube API request failed"
+      refute logs =~ key
+      refute inspect(Settings.record()) =~ key
+      assert Phoenix.Logger.filter_values(%{"youtube_api_key" => key}) == %{"youtube_api_key" => "[FILTERED]"}
     end
 
     test "returns an error if the HTTP request fails", %{source: source} do
