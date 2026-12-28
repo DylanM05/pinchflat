@@ -31,6 +31,12 @@ defmodule Pinchflat.Metadata.NfoBuilderTest do
       assert String.contains?(nfo, "<title>#{metadata["title"]}</title>")
     end
 
+    test "writes the aired date without a time or timezone", %{filepath: filepath} do
+      NfoBuilder.build_and_store_for_media_item(filepath, %{"upload_date" => "20240229"})
+
+      assert File.read!(filepath) =~ "<aired>2024-02-29</aired>"
+    end
+
     test "escapes invalid characters", %{filepath: filepath} do
       metadata = %{
         "title" => "hello' & <world>",
