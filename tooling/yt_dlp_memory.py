@@ -6,8 +6,7 @@ Run each variant separately so peak RSS belongs to just one child.
 
 import argparse
 import json
-import resource
-import subprocess
+import os
 import tempfile
 from pathlib import Path
 
@@ -52,7 +51,12 @@ with tempfile.TemporaryDirectory() as tmp:
     ]
     if args.lazy_playlist:
         command.append("--lazy-playlist")
-    subprocess.run([*command, f"fixture:{args.count}"], check=True)
+    # A shell may have waited for other children before exec'ing this script.
+    # Measure just this yt-dlp invocation, not the cumulative child high-water mark.
+    pid = os.posix_spawnp(command[0], [*command, f"fixture:{args.count}"], os.environ)
+    _, status, usage = os.wait4(pid, 0)
+    if status:
+        raise SystemExit(f"yt-dlp exited with status {os.waitstatus_to_exitcode(status)}")
 
     with output.open() as rows:
         for index in range(args.count):
@@ -62,5 +66,4 @@ with tempfile.TemporaryDirectory() as tmp:
         if next(rows, None) is not None:
             raise ValueError("Extra entries")
 
-    peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
-    print(f"entries={args.count} lazy={args.lazy_playlist} peak_rss_kib={peak}")
+    print(f"entries={args.count} lazy={args.lazy_playlist} peak_rss_kib={usage.ru_maxrss}")
