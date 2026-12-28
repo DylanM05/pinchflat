@@ -161,7 +161,7 @@ defmodule Pinchflat.YtDlp.Media do
   end
 
   defp parse_uploaded_at(%{"timestamp" => ts} = response) when is_number(ts) do
-    case DateTime.from_unix(ts) do
+    case DateTime.from_unix(trunc(ts)) do
       {:ok, datetime} -> datetime
       _ -> MetadataFileHelpers.parse_upload_date(response["upload_date"])
     end
