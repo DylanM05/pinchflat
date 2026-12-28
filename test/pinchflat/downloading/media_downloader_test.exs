@@ -215,6 +215,7 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
         _url, :download, _opts, _ot, addl ->
           [{:output_filepath, filepath} | _] = addl
           File.write(filepath, render_metadata(:media_metadata))
+          send(self(), {:output, filepath})
 
           {:error, message, 1}
 
@@ -223,6 +224,8 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
       end)
 
       assert {:recovered, _media_item, ^message} = MediaDownloader.download_for_media_item(media_item)
+      assert_received {:output, path}
+      refute File.exists?(path)
     end
 
     test "attempts to update the media item on recoverable errors", %{media_item: media_item} do
