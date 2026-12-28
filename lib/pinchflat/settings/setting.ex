@@ -34,7 +34,7 @@ defmodule Pinchflat.Settings.Setting do
     field :yt_dlp_version, :string
     field :apprise_version, :string
     field :apprise_server, :string
-    field :youtube_api_key, :string
+    field :youtube_api_key, :string, redact: true
     field :route_token, :string
     field :extractor_sleep_interval_seconds, :integer, default: 0
     # This is a string because it accepts values like "100K" or "4.2M"

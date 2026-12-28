@@ -28,7 +28,7 @@ defmodule Pinchflat.Settings do
   def update_setting(%Setting{} = setting, attrs) do
     setting
     |> Setting.changeset(attrs)
-    |> Repo.update()
+    |> Repo.update(log: false)
   end
 
   @doc """
