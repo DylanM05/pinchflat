@@ -37,6 +37,7 @@ defmodule Pinchflat.Metadata.MetadataParser do
   defp parse_subtitle_metadata(metadata) do
     subtitle_filepaths =
       (metadata["requested_subtitles"] || %{})
+      |> Enum.filter(fn {_, attrs} -> is_binary(attrs["filepath"]) and attrs["filepath"] != "" end)
       |> Enum.map(fn {lang, attrs} -> [lang, attrs["filepath"]] end)
       |> Enum.sort(fn [lang_a, _], [lang_b, _] -> lang_a < lang_b end)
 

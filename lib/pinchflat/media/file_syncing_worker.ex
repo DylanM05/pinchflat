@@ -6,9 +6,10 @@ defmodule Pinchflat.Media.FileSyncingWorker do
     tags: ["sources", "local_data"]
 
   alias __MODULE__
-  alias Pinchflat.Repo
+  use Pinchflat.Media.MediaQuery
+
+  alias Pinchflat.Media
   alias Pinchflat.Tasks
-  alias Pinchflat.Sources
   alias Pinchflat.Media.FileSyncing
 
   @doc """
@@ -23,16 +24,15 @@ defmodule Pinchflat.Media.FileSyncingWorker do
   end
 
   @doc """
-  Deletes a profile and optionally deletes its files
+  Syncs file presence for a source in bounded batches.
 
   Returns :ok
   """
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"id" => source_id}}) do
-    source = Repo.preload(Sources.get_source!(source_id), :media_items)
-
-    FileSyncing.sync_file_presence_on_disk(source.media_items)
-
-    :ok
+    MediaQuery.new()
+    |> where(^MediaQuery.for_source(source_id))
+    |> Media.stream_media_batches()
+    |> Enum.each(&FileSyncing.sync_file_presence_on_disk/1)
   end
 end
