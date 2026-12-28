@@ -200,7 +200,11 @@ defmodule Pinchflat.Sources do
 
     case MediaCollection.get_source_details(original_url, [], addl_opts) do
       {:ok, source_details} ->
-        add_source_details_by_collection_type(source, changeset, source_details)
+        if youtube_channel_url?(original_url) and String.trim(source_details.channel_id || "") == "" do
+          Ecto.Changeset.add_error(changeset, :original_url, "YouTube did not return a channel ID. Try again later.")
+        else
+          add_source_details_by_collection_type(source, changeset, source_details)
+        end
 
       err ->
         runner_error =
@@ -216,6 +220,10 @@ defmodule Pinchflat.Sources do
           error: runner_error
         )
     end
+  end
+
+  defp youtube_channel_url?(url) do
+    Regex.match?(~r{^(?:https?://)?(?:[\w-]+\.)*youtube\.com/(?:@|channel/|user/|c/)}i, url)
   end
 
   defp add_source_details_by_collection_type(source, changeset, source_details) do
