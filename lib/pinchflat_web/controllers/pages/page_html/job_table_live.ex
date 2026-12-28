@@ -3,48 +3,39 @@ defmodule Pinchflat.Pages.JobTableLive do
   use Pinchflat.Tasks.TasksQuery
 
   alias Pinchflat.Repo
+  alias Pinchflat.Downloading.RetryBlockedWorker
   alias Pinchflat.Tasks.Task
   alias PinchflatWeb.CustomComponents.TextComponents
 
-  def render(%{tasks: []} = assigns) do
-    ~H"""
-    <div class="mb-4 flex items-center">
-      <p>Nothing Here!</p>
-    </div>
-    """
-  end
-
   def render(assigns) do
     ~H"""
-    <div class="max-w-full overflow-x-auto">
-      <.table rows={@tasks} table_class="text-white">
-        <:col :let={task} label="Task">
-          {worker_to_task_name(task.job.worker)}
-        </:col>
-        <:col :let={task} label="Subject" class="truncate max-w-xs">
-          <.subtle_link href={task_to_link(task)}>
-            {task_to_record_name(task)}
-          </.subtle_link>
-        </:col>
-        <:col :let={task} label="Attempt No.">
-          {task.job.attempt}
-        </:col>
-        <:col :let={task} label="Started At">
-          {format_datetime(task.job.attempted_at)}
-        </:col>
-      </.table>
+    <div>
+      <div :for={task <- @tasks} class="mt-2 flex items-center gap-2 rounded-lg bg-boxdark px-4 py-3 text-sm">
+        <.icon name="hero-arrow-path" class="h-4 w-4 shrink-0" />
+        <span>{worker_to_task_name(task.job.worker)}</span>
+        <.link href={task_to_link(task)} class="min-w-0 truncate text-white hover:underline">
+          {task_to_record_name(task)}
+        </.link>
+        <span class="ml-auto hidden sm:inline">Started {format_datetime(task.job.attempted_at)}</span>
+      </div>
     </div>
     """
   end
 
   def mount(_params, _session, socket) do
-    PinchflatWeb.Endpoint.subscribe("job:state")
+    if connected?(socket), do: PinchflatWeb.Endpoint.subscribe("job:state")
 
     {:ok, assign(socket, tasks: get_tasks())}
   end
 
   def handle_info(%{topic: "job:state", event: "change"}, socket) do
-    {:noreply, assign(socket, tasks: get_tasks())}
+    unless socket.assigns[:pending_count], do: Process.send_after(self(), :count, 1_000)
+    {:noreply, assign(socket, tasks: get_tasks(), pending_count: true)}
+  end
+
+  def handle_info(:count, socket) do
+    count = Repo.aggregate(RetryBlockedWorker.blocked("all"), :count, :id)
+    {:noreply, socket |> assign(pending_count: false) |> push_event("attention", %{count: count})}
   end
 
   defp get_tasks do
@@ -52,6 +43,7 @@ defmodule Pinchflat.Pages.JobTableLive do
     |> TasksQuery.join_job()
     |> where(^TasksQuery.in_state("executing"))
     |> where(^TasksQuery.has_tag("show_in_dashboard"))
+    |> where([_, j], j.worker != ^Oban.Worker.to_string(Pinchflat.Downloading.MediaDownloadWorker))
     |> order_by([t, j], desc: j.attempted_at)
     |> Repo.all()
     |> Repo.preload([:media_item, :source])
@@ -66,11 +58,10 @@ defmodule Pinchflat.Pages.JobTableLive do
     map_worker_to_task_name(final_module_part)
   end
 
-  defp map_worker_to_task_name("FastIndexingWorker"), do: "Fast Indexing Source"
-  defp map_worker_to_task_name("MediaDownloadWorker"), do: "Downloading Media"
-  defp map_worker_to_task_name("MediaCollectionIndexingWorker"), do: "Indexing Source"
-  defp map_worker_to_task_name("MediaQualityUpgradeWorker"), do: "Upgrading Media Quality"
-  defp map_worker_to_task_name("SourceMetadataStorageWorker"), do: "Fetching Source Metadata"
+  defp map_worker_to_task_name("FastIndexingWorker"), do: "Checking feed for"
+  defp map_worker_to_task_name("MediaCollectionIndexingWorker"), do: "Indexing"
+  defp map_worker_to_task_name("MediaQualityUpgradeWorker"), do: "Checking quality for"
+  defp map_worker_to_task_name("SourceMetadataStorageWorker"), do: "Fetching metadata for"
   defp map_worker_to_task_name(other), do: other <> " (Report to Devs)"
 
   defp task_to_record_name(%Task{} = task) do

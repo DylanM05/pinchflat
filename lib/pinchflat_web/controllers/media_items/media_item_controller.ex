@@ -51,15 +51,14 @@ defmodule PinchflatWeb.MediaItems.MediaItemController do
   def force_download(conn, %{"media_item_id" => id}) do
     media_item = Media.get_media_item!(id)
 
-    :ok =
+    message =
       case MediaDownloadWorker.kickoff_with_task(media_item, %{force: true}) do
-        {:ok, _} -> :ok
-        {:error, :duplicate_job} -> :ok
-        err -> err
+        {:ok, _} -> "Download task enqueued."
+        {:error, :duplicate_job} -> "A download is already queued or running for this video."
       end
 
     conn
-    |> put_flash(:info, "Download task enqueued.")
+    |> put_flash(:info, message)
     |> redirect(to: ~p"/sources/#{media_item.source_id}/media/#{media_item}")
   end
 
