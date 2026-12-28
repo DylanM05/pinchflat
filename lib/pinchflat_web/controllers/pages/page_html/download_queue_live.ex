@@ -2,6 +2,7 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
   use PinchflatWeb, :live_view
 
   alias Pinchflat.Downloading.DownloadQueue
+  alias Pinchflat.Downloading.Progress
 
   @filters [{"available", "Up next"}, {"executing", "Running"}, {"retryable", "Retrying"}, {"scheduled", "Scheduled"}]
 
@@ -54,6 +55,47 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
   defp refresh(socket), do: refresh(socket, socket.assigns.state, socket.assigns.page)
 
   defp refresh(socket, state, page) do
-    socket |> assign(state: state) |> assign(DownloadQueue.snapshot(state, page))
+    snapshot = DownloadQueue.snapshot(state, page)
+
+    progress =
+      for {job, _} <- snapshot.rows, state == "executing", into: %{} do
+        {job.id, Progress.get(job.id)}
+      end
+
+    socket |> assign(state: state, progress: progress) |> assign(snapshot)
   end
+
+  def stream_progress(assigns) do
+    total = assigns.data.total
+    percent = if is_integer(total) and total > 0, do: min(div(assigns.data.downloaded * 100, total), 100)
+    assigns = assign(assigns, :percent, percent)
+
+    ~H"""
+    <div class="min-w-48 text-sm tabular-nums">
+      <div class="flex justify-between gap-3">
+        <span>
+          <.readable_filesize byte_size={@data.downloaded} />
+          <span :if={@percent}>/ <.readable_filesize byte_size={@data.total} /></span>
+          <span :if={!@percent}> downloaded</span>
+        </span>
+        <span :if={@percent}>{@percent}%</span>
+      </div>
+      <progress
+        :if={@percent}
+        aria-label={"Stream progress for #{@title}"}
+        class="my-1 block h-2 w-full accent-secondary"
+        max="100"
+        value={@percent}
+      />
+      <div class="flex justify-between gap-3 text-bodydark">
+        <span :if={@data.speed}><.readable_filesize byte_size={round(@data.speed)} />/s</span>
+        <span :if={@data.eta}>ETA {eta(@data.eta)}</span>
+      </div>
+    </div>
+    """
+  end
+
+  defp eta(s) when s >= 3600, do: "#{div(s, 3600)}h #{div(rem(s, 3600), 60)}m"
+  defp eta(s) when s >= 60, do: "#{div(s, 60)}m #{rem(s, 60)}s"
+  defp eta(s), do: "#{s}s"
 end

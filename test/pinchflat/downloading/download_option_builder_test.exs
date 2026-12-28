@@ -61,7 +61,9 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
     test "it includes default options", %{media_item: media_item} do
       assert {:ok, res} = DownloadOptionBuilder.build(media_item)
 
-      assert :no_progress in res
+      assert :progress in res
+      assert :newline in res
+      assert {:progress_delta, 1} in res
       assert :force_overwrites in res
       assert {:parse_metadata, "%(upload_date>%Y-%m-%d)s:(?P<meta_date>.+)"} in res
     end
