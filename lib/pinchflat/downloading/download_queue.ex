@@ -11,6 +11,22 @@ defmodule Pinchflat.Downloading.DownloadQueue do
   @states ~w(available executing retryable scheduled)
   @limit 10
 
+  # Fetch only active states for the visible page. A forced job can coexist
+  # with an ordinary one, so prefer the running job when both are present.
+  def states_for(items) do
+    ids = Enum.map(items, & &1.id)
+
+    from(t in Task,
+      join: j in subquery(jobs()),
+      on: j.id == t.job_id,
+      where: t.media_item_id in ^ids,
+      select: {t.media_item_id, j.state}
+    )
+    |> Repo.all()
+    |> Enum.sort_by(fn {_, state} -> state == "executing" end)
+    |> Map.new()
+  end
+
   def snapshot(state, page) when state in @states do
     counts =
       jobs()

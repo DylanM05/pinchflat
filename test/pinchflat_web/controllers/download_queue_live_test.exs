@@ -68,6 +68,36 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     refute render_click(view, "reload_page") =~ item.title
   end
 
+  test "visible job states refresh even when the video itself is unchanged", %{conn: conn} do
+    job = enqueue("In queue")
+    {:ok, view, html} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "pending"})
+    assert html =~ "Queued"
+
+    for {state, label} <- [
+          {"executing", "Downloading"},
+          {"retryable", "Retrying"},
+          {"scheduled", "Scheduled"},
+          {"cancelled", "Waiting for indexing"}
+        ] do
+      job |> Ecto.Changeset.change(state: state) |> Repo.update!()
+      assert render_click(view, "reload_page") =~ label
+    end
+  end
+
+  test "upcoming streams are waiting, not access errors", %{conn: conn} do
+    item =
+      media_item_fixture(
+        media_filepath: nil,
+        last_error: "Media item #4 isn't suitable for download yet. May be an active or processing live stream"
+      )
+
+    {:ok, _, html} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "pending"})
+    assert html =~ item.title
+    assert html =~ "Upcoming or processing"
+    refute html =~ "hero-exclamation-circle"
+    assert Pinchflat.Media.pending_download?(item)
+  end
+
   test "retry one clears a hold only once and does not force a download", %{conn: conn} do
     item = media_item_fixture(media_filepath: nil, last_error: "Video unavailable")
     {:ok, view, _} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "blocked"})

@@ -3,6 +3,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
   use Pinchflat.Media.MediaQuery
 
   alias Pinchflat.Repo
+  import PinchflatWeb.Helpers.PaginationHelpers, only: [assign_media_page: 2]
   alias Pinchflat.Downloading.RetryBlockedWorker
   alias Pinchflat.Utils.NumberUtils
   alias PinchflatWeb.CustomComponents.TextComponents
@@ -52,7 +53,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
           <:col :let={media_item} label="Title" class="max-w-xs">
             <section class="flex items-center space-x-1">
               <.download_error_link
-                :if={media_item.last_error && @media_state != "blocked"}
+                :if={media_item.last_error && @media_state != "blocked" && !upcoming?(media_item)}
                 message={media_item.last_error}
                 href={~p"/sources/#{media_item.source_id}/media/#{media_item.id}"}
               />
@@ -72,8 +73,8 @@ defmodule Pinchflat.Pages.HistoryTableLive do
           <:col :let={media_item} :if={@media_state == "blocked"} label="Reason">
             {hold_label(media_item.download_hold)}
           </:col>
-          <:col :let={media_item} :if={@media_state == "pending"} label="Last issue" class="max-w-xs break-words">
-            {if media_item.last_error, do: download_error_summary(media_item.last_error), else: "—"}
+          <:col :let={media_item} :if={@media_state == "pending"} label="Status">
+            {pending_status(media_item, media_item.source, @states)}
           </:col>
           <:col :let={media_item} :if={@media_state == "downloaded"} label="Downloaded At">
             {format_datetime(media_item.media_downloaded_at)}
@@ -119,7 +120,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
         media_state: session["media_state"]
       )
 
-    {:ok, assign(socket, pagination_attrs)}
+    {:ok, assign_media_page(socket, pagination_attrs)}
   end
 
   def handle_event("filter", %{"reason" => reason}, %{assigns: %{media_state: "blocked"}} = socket)
@@ -157,13 +158,13 @@ defmodule Pinchflat.Pages.HistoryTableLive do
     new_page = assigns.page + direction
     new_assigns = fetch_pagination_attributes(assigns.base_query, new_page)
 
-    {:noreply, assign(socket, new_assigns)}
+    {:noreply, assign_media_page(socket, new_assigns)}
   end
 
   def handle_event("reload_page", _params, %{assigns: assigns} = socket) do
     new_assigns = fetch_pagination_attributes(assigns.base_query, assigns.page)
 
-    {:noreply, assign(socket, new_assigns)}
+    {:noreply, assign_media_page(socket, new_assigns)}
   end
 
   defp fetch_pagination_attributes(base_query, page) do
