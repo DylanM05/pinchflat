@@ -634,6 +634,7 @@ defmodule PinchflatWeb.CoreComponents do
           true
       end)
       |> Enum.map(fn
+        {k, [first | _] = v} when is_list(first) -> {k, inspect(v)}
         {k, v} when is_list(v) -> {k, Enum.join(v, ", ")}
         rest -> rest
       end)

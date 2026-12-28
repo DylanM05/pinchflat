@@ -72,6 +72,13 @@ defmodule Pinchflat.Metadata.MetadataParserTest do
       assert String.ends_with?(german_filepath, ".de.srt")
     end
 
+    test "skips subtitles that failed to download", %{metadata: metadata} do
+      subtitles = %{"de" => %{}, "es" => %{"filepath" => nil}, "en" => %{"filepath" => "video.en.vtt"}}
+      result = Parser.parse_for_media_item(Map.put(metadata, "requested_subtitles", subtitles))
+
+      assert result.subtitle_filepaths == [["en", "video.en.vtt"]]
+    end
+
     test "sorts the subtitle filepaths by language", %{metadata: metadata} do
       metadata =
         Map.put(metadata, "requested_subtitles", %{

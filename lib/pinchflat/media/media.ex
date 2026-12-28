@@ -73,10 +73,16 @@ defmodule Pinchflat.Media do
   end
 
   def stream_media_refs(query, batch_size \\ 250) when batch_size > 0 do
+    query
+    |> select([m], struct(m, [:id]))
+    |> stream_media_batches(batch_size)
+    |> Stream.concat()
+  end
+
+  def stream_media_batches(query, batch_size \\ 250) when batch_size > 0 do
     query =
       query
       |> order_by([m], asc: m.id)
-      |> select([m], struct(m, [:id]))
       |> limit(^batch_size)
 
     Stream.unfold(0, fn last_id ->
@@ -85,7 +91,6 @@ defmodule Pinchflat.Media do
         batch -> {batch, List.last(batch).id}
       end
     end)
-    |> Stream.concat()
   end
 
   defp pending_media_query(source) do

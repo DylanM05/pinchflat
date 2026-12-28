@@ -58,7 +58,7 @@ defmodule Pinchflat.FastIndexing.YoutubeApi do
         Phoenix.json_library().decode(response)
 
       {:error, reason} ->
-        Logger.error("Failed to fetch YouTube API: #{inspect(reason)}")
+        Logger.error("YouTube API request failed for playlist: #{playlist_id}")
         {:error, reason}
     end
   end
@@ -109,10 +109,9 @@ defmodule Pinchflat.FastIndexing.YoutubeApi do
 
         current_index =
           Agent.get_and_update(pid, fn current ->
-            {current, rem(current + 1, length(keys))}
+            {rem(current, length(keys)), rem(current + 1, length(keys))}
           end)
 
-        Logger.debug("Using YouTube API key: #{Enum.at(keys, current_index)}")
         Enum.at(keys, current_index)
     end
   end
