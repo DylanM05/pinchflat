@@ -10,7 +10,9 @@ defmodule Pinchflat.YtDlp.MediaTest do
   describe "download/3" do
     test "calls the backend runner with the expected arguments" do
       expect(YtDlpRunnerMock, :run, fn @media_url, :download, opts, ot, addl ->
-        assert [:no_simulate] = opts
+        assert [:no_simulate | retry_opts] = opts
+        assert retry_opts[:socket_timeout] == 120
+        assert Keyword.get_values(retry_opts, :retry_sleep) == ["http:exp=1:30", "fragment:exp=1:30"]
         assert "after_move:%()j" = ot
         assert addl == []
 
@@ -22,7 +24,7 @@ defmodule Pinchflat.YtDlp.MediaTest do
 
     test "passes along custom command args" do
       expect(YtDlpRunnerMock, :run, fn _url, :download, opts, _ot, _addl ->
-        assert [:no_simulate, :custom_arg] = opts
+        assert List.last(opts) == :custom_arg
 
         {:ok, "{}"}
       end)
