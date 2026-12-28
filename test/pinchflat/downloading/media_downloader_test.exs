@@ -331,7 +331,7 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
 
       expect(YtDlpRunnerMock, :run, fn _, :download, _, _, opts ->
         refute opts[:use_cookies]
-        {:error, "Sign in to confirm you’re not a bot", 1}
+        {:error, "Sign in to confirm youâ€™re not a bot", 1}
       end)
 
       expect(YtDlpRunnerMock, :run, fn _, :download, _, _, opts ->
@@ -339,9 +339,39 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
         {:ok, render_metadata(:media_metadata)}
       end)
 
-      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, _ -> {:ok, ""} end)
+      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, [use_cookies: true] -> {:ok, ""} end)
 
       assert {:ok, %{last_error: nil}} = MediaDownloader.download_for_media_item(media)
+    end
+
+    test "a failed thumbnail does not strand a downloaded video" do
+      source = source_fixture(%{cookie_behaviour: :all_operations})
+      media = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: "previous error")
+
+      expect(YtDlpRunnerMock, :run, 3, fn
+        _, :get_downloadable_status, _, _, _ -> {:ok, "{}"}
+        _, :download, _, _, _ -> {:ok, render_metadata(:media_metadata)}
+        _, :download_thumbnail, _, _, [use_cookies: true] -> {:error, "Thumbnail unavailable", 1}
+      end)
+
+      assert {:ok, _} = MediaDownloader.download_for_media_item(media)
+      saved = Repo.reload!(media)
+      assert saved.media_filepath
+      assert is_nil(saved.last_error)
+    end
+
+    test "keeps the previous thumbnail if a refresh fails" do
+      media = media_item_with_metadata()
+
+      expect(YtDlpRunnerMock, :run, 3, fn
+        _, :get_downloadable_status, _, _, _ -> {:ok, "{}"}
+        _, :download, _, _, _ -> {:ok, render_metadata(:media_metadata)}
+        _, :download_thumbnail, _, _, _ -> {:error, "Thumbnail unavailable", 1}
+      end)
+
+      assert {:ok, updated} = MediaDownloader.download_for_media_item(media)
+      assert updated.metadata.thumbnail_filepath == media.metadata.thumbnail_filepath
+      assert File.exists?(updated.metadata.metadata_filepath)
     end
 
     test "stops if verification persists after the authenticated precheck" do
@@ -363,7 +393,7 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
       assert {:error, :download_failed, ^message} = MediaDownloader.download_for_media_item(media)
     end
 
-    test "retries with cookies if we think it would help and the source allows" do
+    test "keeps cookies for the video and thumbnail after an authenticated precheck" do
       expect(YtDlpRunnerMock, :run, 4, fn
         _url, :get_downloadable_status, _opts, _ot, [use_cookies: false] ->
           {:error, "Sign in to confirm your age", 1}
@@ -375,14 +405,17 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
           assert {:use_cookies, true} in addl
           {:ok, render_metadata(:media_metadata)}
 
-        _url, :download_thumbnail, _opts, _ot, _addl ->
-          {:ok, ""}
+        _url, :download_thumbnail, _opts, _ot, [use_cookies: cookies] ->
+          if cookies, do: {:ok, ""}, else: {:error, "Sign in to confirm your age", 1}
       end)
 
       source = source_fixture(%{cookie_behaviour: :when_needed})
-      media_item = media_item_fixture(%{source_id: source.id})
+      media_item = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: "previous error")
 
-      assert {:ok, _} = MediaDownloader.download_for_media_item(media_item)
+      assert {:ok, updated} = MediaDownloader.download_for_media_item(media_item)
+      assert updated.metadata.thumbnail_filepath
+      assert updated.media_filepath
+      assert is_nil(updated.last_error)
     end
 
     test "does not retry with cookies if we don't think it would help even the source allows" do

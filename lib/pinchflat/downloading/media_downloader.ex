@@ -24,8 +24,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
 
   @doc """
   Downloads media for a media item, updating the media item based on the metadata
-  returned by yt-dlp. Encountered errors are saved to the Media Item record. Saves
-  the entire metadata response to the associated media_metadata record.
+  returned by yt-dlp. Encountered errors are saved to the Media Item record.
+  The internal metadata cache is optional when no thumbnail is available.
 
   NOTE: related methods (like the download worker) won't download if Pthe media item's source
   is set to not download media. However, I'm not enforcing that here since I need this for testing.
@@ -84,12 +84,15 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     output_filepath = FilesystemUtils.generate_metadata_tmpfile(:json)
     media_with_preloads = Repo.preload(media_item, [:metadata, source: :media_profile])
 
-    case download_with_options(media_item.original_url, media_with_preloads, output_filepath, override_opts) do
+    {result, use_cookies} =
+      download_with_options(media_item.original_url, media_with_preloads, output_filepath, override_opts)
+
+    case result do
       {:ok, :members_only} ->
         {:skipped, :members_only}
 
       {:ok, parsed_json} ->
-        update_media_item_from_parsed_json(media_with_preloads, parsed_json)
+        update_media_item_from_parsed_json(media_with_preloads, parsed_json, use_cookies)
 
       {:error, :unsuitable_for_download} ->
         message =
@@ -103,7 +106,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
         Logger.error("yt-dlp download error for media item ##{media_with_preloads.id}: #{inspect(message)}")
 
         if String.contains?(to_string(message), recoverable_errors()) do
-          attempt_recovery_from_error(media_with_preloads, output_filepath, message)
+          attempt_recovery_from_error(media_with_preloads, output_filepath, message, use_cookies)
         else
           {:error, :download_failed, message}
         end
@@ -115,7 +118,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     end
   end
 
-  defp attempt_recovery_from_error(media_with_preloads, output_filepath, error_message) do
+  defp attempt_recovery_from_error(media_with_preloads, output_filepath, error_message, use_cookies) do
     with {:ok, contents} <- File.read(output_filepath),
          {:ok, parsed_json} <- Phoenix.json_library().decode(contents) do
       Logger.info("""
@@ -124,7 +127,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
       anyway
       """)
 
-      {:ok, updated_media_item} = update_media_item_from_parsed_json(media_with_preloads, parsed_json)
+      {:ok, updated_media_item} = update_media_item_from_parsed_json(media_with_preloads, parsed_json, use_cookies)
       {:recovered, updated_media_item, error_message}
     else
       err ->
@@ -134,25 +137,35 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     end
   end
 
-  defp update_media_item_from_parsed_json(media_with_preloads, parsed_json) do
+  defp update_media_item_from_parsed_json(media_with_preloads, parsed_json, use_cookies) do
     parsed_attrs =
       parsed_json
       |> MetadataParser.parse_for_media_item()
       |> Map.merge(%{
         media_downloaded_at: DateTime.utc_now(),
         culled_at: nil,
-        nfo_filepath: determine_nfo_filepath(media_with_preloads, parsed_json),
-        metadata: %{
-          # IDEA: might be worth kicking off a job for this since thumbnail fetching
-          # could fail and I want to handle that in isolation
-          metadata_filepath: MetadataFileHelpers.compress_and_store_metadata_for(media_with_preloads, parsed_json),
-          thumbnail_filepath: MetadataFileHelpers.download_and_store_thumbnail_for(media_with_preloads)
-        }
+        nfo_filepath: determine_nfo_filepath(media_with_preloads, parsed_json)
       })
+      |> put_internal_metadata(media_with_preloads, parsed_json, use_cookies)
 
-    # Don't forgor to use preloaded associations or updates to
-    # associations won't work!
     Media.update_media_item(media_with_preloads, parsed_attrs)
+  end
+
+  # The internal metadata record requires a thumbnail. Keep an existing one
+  # or skip this optional record when the image is unavailable.
+  defp put_internal_metadata(attrs, media, parsed_json, use_cookies) do
+    thumbnail = MetadataFileHelpers.download_and_store_thumbnail_for(media, use_cookies)
+    thumbnail = thumbnail || (media.metadata && media.metadata.thumbnail_filepath)
+
+    if thumbnail do
+      Map.put(attrs, :metadata, %{
+        metadata_filepath: MetadataFileHelpers.compress_and_store_metadata_for(media, parsed_json),
+        thumbnail_filepath: thumbnail
+      })
+    else
+      Logger.warning("Skipping internal metadata for media item ##{media.id}: thumbnail unavailable")
+      attrs
+    end
   end
 
   defp determine_nfo_filepath(media_item, parsed_json) do
@@ -181,18 +194,15 @@ defmodule Pinchflat.Downloading.MediaDownloader do
 
     case with_cookie_retry(source, should_use_cookies, check) do
       {{:ok, :downloadable}, use_cookies} ->
-        {result, _} =
-          with_cookie_retry(source, use_cookies, fn cookies ->
-            YtDlpMedia.download(url, options, output_filepath: output_filepath, use_cookies: cookies)
-          end)
+        with_cookie_retry(source, use_cookies, fn cookies ->
+          YtDlpMedia.download(url, options, output_filepath: output_filepath, use_cookies: cookies)
+        end)
 
-        result
+      {{:ok, :ignorable}, cookies} ->
+        {{:error, :unsuitable_for_download}, cookies}
 
-      {{:ok, :ignorable}, _} ->
-        {:error, :unsuitable_for_download}
-
-      {err, _} ->
-        err
+      other ->
+        other
     end
   end
 
