@@ -149,6 +149,22 @@ defmodule Pinchflat.SourcesTest do
       assert String.starts_with?(source.collection_id, "some_channel_id_")
     end
 
+    test "does not save a channel as a playlist when YouTube omits its channel ID" do
+      profile = media_profile_fixture()
+
+      for path <- ["@example/videos", "channel/UC123", "c/example", "user/example"] do
+        expect(YtDlpRunnerMock, :run, fn _, :get_source_details, _, _, _ ->
+          {:ok, source_details_return_fixture(%{channel_id: nil, playlist_id: "UC123"})}
+        end)
+
+        attrs = %{media_profile_id: profile.id, original_url: "https://www.youtube.com/#{path}"}
+        assert {:error, changeset} = Sources.create_source(attrs)
+        assert "YouTube did not return a channel ID. Try again later." in errors_on(changeset).original_url
+      end
+
+      assert Sources.list_sources() == []
+    end
+
     test "creates a source and adds name + ID for playlists" do
       expect(YtDlpRunnerMock, :run, &playlist_mock/5)
 
@@ -292,7 +308,8 @@ defmodule Pinchflat.SourcesTest do
       }
 
       assert {:ok, %Source{} = source_1} = Sources.create_source(valid_attrs)
-      assert {:ok, %Source{} = source_2} = Sources.create_source(valid_attrs)
+      playlist_attrs = %{valid_attrs | original_url: "https://www.youtube.com/playlist?list=abc123"}
+      assert {:ok, %Source{} = source_2} = Sources.create_source(playlist_attrs)
 
       assert source_1.collection_type == :channel
       assert source_2.collection_type == :playlist
@@ -414,7 +431,7 @@ defmodule Pinchflat.SourcesTest do
       expect(YtDlpRunnerMock, :run, fn _url, :get_source_details, _opts, _ot, addl ->
         assert Keyword.get(addl, :use_cookies)
 
-        {:ok, playlist_return()}
+        {:ok, channel_return()}
       end)
 
       valid_attrs = %{
@@ -430,7 +447,7 @@ defmodule Pinchflat.SourcesTest do
       expect(YtDlpRunnerMock, :run, fn _url, :get_source_details, _opts, _ot, addl ->
         refute Keyword.get(addl, :use_cookies)
 
-        {:ok, playlist_return()}
+        {:ok, channel_return()}
       end)
 
       valid_attrs = %{
@@ -446,7 +463,7 @@ defmodule Pinchflat.SourcesTest do
       expect(YtDlpRunnerMock, :run, fn _url, :get_source_details, _opts, _ot, addl ->
         refute Keyword.get(addl, :use_cookies)
 
-        {:ok, playlist_return()}
+        {:ok, channel_return()}
       end)
 
       valid_attrs = %{
@@ -462,7 +479,7 @@ defmodule Pinchflat.SourcesTest do
       expect(YtDlpRunnerMock, :run, fn _url, :get_source_details, _opts, _ot, addl ->
         assert Keyword.get(addl, :skip_sleep_interval)
 
-        {:ok, playlist_return()}
+        {:ok, channel_return()}
       end)
 
       valid_attrs = %{
@@ -548,7 +565,7 @@ defmodule Pinchflat.SourcesTest do
     end
 
     test "updating will kickoff a metadata storage worker if the original_url changes" do
-      expect(YtDlpRunnerMock, :run, &playlist_mock/5)
+      expect(YtDlpRunnerMock, :run, &channel_mock/5)
       source = source_fixture()
       update_attrs = %{original_url: "https://www.youtube.com/channel/cba321"}
 
