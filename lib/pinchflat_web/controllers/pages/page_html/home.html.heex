@@ -4,13 +4,32 @@
   @phx:attention.window="blocked = $event.detail.count"
 >
   <h1 class="text-title-md2 font-bold text-white">Downloads</h1>
-  <p class="mt-1 text-sm text-bodydark">
-    <.link href={~p"/sources"} class="hover:underline">
-      <.localized_number number={@source_count} /> <.pluralize count={@source_count} word="source" />
+  <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+    <.link
+      href={~p"/sources"}
+      class="rounded-lg border border-strokedark bg-boxdark px-4 py-6 text-center hover:border-primary"
+    >
+      <span class="font-medium text-bodydark">Sources</span>
+      <span class="block text-title-md font-bold text-white">
+        <.localized_number number={@source_count} />
+      </span>
     </.link>
-    · <.localized_number number={@media_item_count} /> <.pluralize count={@media_item_count} word="video" /> ·
-    <.readable_filesize byte_size={@media_item_size} />
-  </p>
+    <a
+      href="#tab-downloaded"
+      class="rounded-lg border border-strokedark bg-boxdark px-4 py-6 text-center hover:border-primary"
+    >
+      <span class="font-medium text-bodydark">Downloaded videos</span>
+      <span class="block text-title-md font-bold text-white">
+        <.localized_number number={@media_item_count} />
+      </span>
+    </a>
+    <div class="rounded-lg border border-strokedark bg-boxdark px-4 py-6 text-center">
+      <span class="font-medium text-bodydark">Library size</span>
+      <span class="block text-title-md font-bold text-white">
+        <.readable_filesize byte_size={@media_item_size} />
+      </span>
+    </div>
+  </div>
   <nav aria-label="Downloads" class="my-5 flex gap-4 border-b border-strokedark text-sm font-semibold sm:gap-7">
     <a
       :for={{id, label} <- [{"queue", "Queue"}, {"blocked", "Needs attention"}, {"downloaded", "History"}]}
