@@ -82,6 +82,15 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   #   logic is handled transparently as far as the caller is concerned
   defp attempt_download_and_update_for_media_item(media_item, override_opts) do
     output_filepath = FilesystemUtils.generate_metadata_tmpfile(:json)
+
+    try do
+      download_and_recover(media_item, override_opts, output_filepath)
+    after
+      File.rm(output_filepath)
+    end
+  end
+
+  defp download_and_recover(media_item, override_opts, output_filepath) do
     media_with_preloads = Repo.preload(media_item, [:metadata, source: :media_profile])
 
     {result, use_cookies} =
