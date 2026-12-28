@@ -39,6 +39,8 @@ defmodule PinchflatWeb.PageControllerTest do
       assert html =~ "MENU"
       assert html =~ ~s(href="#tab-queue")
       assert html =~ "Needs attention"
+      assert html =~ "Downloaded videos"
+      assert html =~ "Library size"
       assert html =~ ~s(href="#tab-downloaded")
       refute html =~ "Active Tasks"
       refute html =~ "history-pending"
