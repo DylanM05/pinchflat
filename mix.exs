@@ -1,10 +1,12 @@
 defmodule Pinchflat.MixProject do
   use Mix.Project
 
+  @next_version "0.1.0"
+
   def project do
     [
       app: :pinchflat,
-      version: "2025.9.26",
+      version: version(),
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
       elixirc_options: [warnings_as_errors: System.get_env("EX_CHECK") == "1"],
@@ -26,6 +28,13 @@ defmodule Pinchflat.MixProject do
         ]
       ]
     ]
+  end
+
+  defp version do
+    case System.get_env("PINCHFLAT_VERSION", "dev") do
+      channel when channel in ["dev", "nightly"] -> "#{@next_version}-#{channel}"
+      release -> release |> Version.parse!() |> to_string()
+    end
   end
 
   # Configuration for the OTP application.
@@ -105,8 +114,7 @@ defmodule Pinchflat.MixProject do
       "ecto.rollback": [
         "ecto.rollback",
         ~s(cmd [ -z "$MIX_ENV" ] && yarn run create-erd || echo "No ERD generated")
-      ],
-      "version.bump": "cmd ./tooling/version_bump.sh"
+      ]
     ]
   end
 end

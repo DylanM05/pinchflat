@@ -11,11 +11,6 @@ on:
         options:
           - 'linux/amd64'
           - 'linux/amd64,linux/arm64'
-      docker_tags:
-        type: string
-        description: 'Docker Tags'
-        required: true
-        default: 'dev'
 
   push:
     branches:
@@ -24,13 +19,14 @@ on:
     types:
       - published
 
-# All writers of :dev share one slot. Keep releases and custom tags separate.
+# Cancel superseded dev builds without cancelling versioned releases.
 concurrency:
-  group: docker-${{ github.event_name == 'release' && github.run_id || inputs.docker_tags || 'dev' }}
+  group: docker-${{ github.event_name == 'release' && github.run_id || 'dev' }}
   cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
   test:
+    if: github.event_name != 'release' || !github.event.release.prerelease
     permissions:
       contents: read
     uses: ./.github/workflows/lint_and_test.yml
@@ -50,19 +46,30 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select image version
+        id: image
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=dev
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            version="${RELEASE_TAG#v}"
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Expected a stable release tag such as v0.1.0."
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: |
             ghcr.io/${{ github.repository }}
-          # All non-release actions will be tagged as `dev` (ie: push, workflow_dispatch)
-          tags: |
-            type=ref,event=tag
-            type=raw,value=dev,enable=${{ github.event_name != 'release' && github.event_name != 'workflow_dispatch' }}
-            type=raw,value=${{ inputs.docker_tags }},enable=${{ github.event_name == 'workflow_dispatch' }}
-          flavor: |
-            latest=auto
+            name=ghcr.io/dylanm05/pinchflat,enable=${{ github.repository == 'DylanM05/pinchflat-plus' && steps.image.outputs.version == 'dev' }}
+          tags: type=raw,value=${{ steps.image.outputs.version }}
+          flavor: latest=false
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -82,6 +89,9 @@ jobs:
         with:
           context: .
           file: ./docker/selfhosted.Dockerfile
+          build-args: |
+            PINCHFLAT_VERSION=${{ steps.image.outputs.version }}
+            PINCHFLAT_REVISION=${{ github.sha }}
           # If the event is a release, use the release_arch, otherwise use the
           # platforms input if present, falling back to dev_arch
           platforms: ${{ github.event_name == 'release' && env.release_arch || (github.event.inputs.platforms || env.dev_arch) }}
@@ -90,3 +100,16 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Tag the latest stable release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ steps.image.outputs.version }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$current" == "$RELEASE_TAG" ]]; then
+            image="ghcr.io/${GITHUB_REPOSITORY,,}"
+            docker buildx imagetools create --prefer-index=false -t "$image:latest" "$image:$VERSION"
+          fi

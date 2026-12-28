@@ -85,6 +85,20 @@ If it doesn't work for your use case, please make a feature request! You can als
 
 ## Installation
 
+### Docker image tags
+
+Use `ghcr.io/dylanm05/pinchflat-plus` with one of these tags. A tag becomes available after its first successful publish.
+
+| Tag        | Contents                                              |
+| ---------- | ----------------------------------------------------- |
+| `:latest`  | The latest stable GitHub release                      |
+| `:0.1.0`   | A specific release, shown here for `v0.1.0`           |
+| `:nightly` | A daily snapshot of `:dev` taken at 04:23 UTC         |
+| `:dev`     | The last successful build from `maintenance/baseline` |
+
+Existing installations using `ghcr.io/dylanm05/pinchflat:dev` receive the same development image.
+The nightly snapshot keeps the development version and commit shown in the app. Stable versions come from published GitHub release tags such as `v0.1.0`. Prereleases do not publish images.
+
 ### Switching images
 
 Build the fork on the Docker host with `docker build -f docker/selfhosted.Dockerfile -t pinchflat-maintenance:release .`. The examples below use this local tag. For Podman, build with `podman build` instead.
