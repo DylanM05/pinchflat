@@ -20,12 +20,14 @@ on:
   push:
     branches:
       - master
+      - maintenance/baseline
   release:
     types:
       - published
 
 jobs:
   build_and_push_docker:
+    if: github.ref != 'refs/heads/maintenance/baseline' || github.event_name != 'push' || contains(github.event.head_commit.message, '[publish dev]')
     runs-on: ubuntu-latest
     env:
       dev_arch: 'linux/amd64'
@@ -36,6 +38,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Docker meta
         id: meta
