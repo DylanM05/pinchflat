@@ -43,7 +43,19 @@
         <div class="truncate text-sm text-bodydark">{job.source} · Job #{job.id}</div>
         <div :if={job.error} class="text-sm text-amber-400">Last error · {download_error_summary(job.error)}</div>
       </:col>
-      <:col :let={{job, _}} label="Priority">{if job.priority == 0, do: "Highest", else: job.priority}</:col>
+      <:col :let={{job, _}} :if={@state == "executing"} label="Stream progress">
+        <%= case @progress[job.id] do %>
+          <% nil -> %>
+            Preparing
+          <% %{status: :finished} -> %>
+            Processing stream
+          <% data -> %>
+            <Pinchflat.Pages.DownloadQueueLive.stream_progress data={data} title={job.title} />
+        <% end %>
+      </:col>
+      <:col :let={{job, _}} :if={@state != "executing"} label="Priority">
+        {if job.priority == 0, do: "Highest", else: job.priority}
+      </:col>
       <:col :let={{job, _}} label="Attempts">{job.attempt} / {job.max_attempts}</:col>
       <:col :let={{job, _}} label={if @state == "executing", do: "Started", else: "Scheduled"}>
         <.datetime_in_zone :if={@state == "executing"} datetime={job.attempted_at || job.scheduled_at} />

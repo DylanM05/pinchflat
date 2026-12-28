@@ -129,6 +129,13 @@ defmodule Pinchflat.Sources do
     end
   end
 
+  @doc "Apply a partial download settings edit without recalculating indexing defaults."
+  def update_download_settings(%Source{} = source, attrs) do
+    source
+    |> Ecto.Changeset.cast(attrs, [:enabled, :download_media, :cookie_behaviour, :skip_members_only])
+    |> commit_and_handle_tasks([])
+  end
+
   @doc """
   Deletes a source, its media items, and its associated tasks (of any state).
   Can optionally delete the source's media files.
@@ -321,7 +328,9 @@ defmodule Pinchflat.Sources do
       %{__meta__: %{state: :built}} ->
         SlowIndexingHelpers.kickoff_indexing_task(source)
 
-        if Ecto.Changeset.get_field(changeset, :fast_index) do
+        # A limited first pass schedules RSS on completion. Starting both now
+        # would let the feed import more than the requested number of videos.
+        if source.fast_index && is_nil(source.initial_index_limit) do
           FastIndexingHelpers.kickoff_indexing_task(source)
         end
 

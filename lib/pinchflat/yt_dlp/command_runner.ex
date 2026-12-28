@@ -6,6 +6,7 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   require Logger
 
   alias Pinchflat.Settings
+  alias Pinchflat.Downloading.Progress
   alias Pinchflat.Utils.CliUtils
   alias Pinchflat.Utils.NumberUtils
   alias Pinchflat.YtDlp.Cookies
@@ -35,19 +36,21 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   def run(url, action_name, command_opts, output_template, addl_opts \\ []) do
     Logger.debug("Running yt-dlp command for action: #{action_name}")
 
+    into = if action_name == :download, do: %Progress{}, else: ""
+
     with_output_file(addl_opts[:output_filepath], fn output_filepath ->
-      run_to_file(url, command_opts, output_template, addl_opts, output_filepath)
+      run_to_file(url, command_opts, output_template, addl_opts, output_filepath, into)
     end)
   end
 
-  defp run_to_file(url, command_opts, output_template, addl_opts, output_filepath) do
+  defp run_to_file(url, command_opts, output_template, addl_opts, output_filepath, into) do
     print_to_file_opts = [{:print_to_file, output_template}, output_filepath]
     user_configured_opts = cookie_file_options(addl_opts) ++ rate_limit_options(addl_opts) ++ misc_options()
     # These must stay in exactly this order, hence why I'm giving it its own variable.
     all_opts = command_opts ++ print_to_file_opts ++ user_configured_opts ++ global_options()
     formatted_command_opts = [url] ++ CliUtils.parse_options(all_opts)
 
-    case CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, stderr_to_stdout: true) do
+    case CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, stderr_to_stdout: true, into: into) do
       # yt-dlp exit codes:
       #   0 = Everything is successful
       #   100 = yt-dlp must restart for update to complete

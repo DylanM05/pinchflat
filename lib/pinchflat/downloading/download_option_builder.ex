@@ -72,7 +72,11 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
     overwrite_behaviour = Keyword.get(override_opts, :overwrite_behaviour, :force_overwrites)
 
     [
-      :no_progress,
+      :progress,
+      :newline,
+      {:progress_delta, 1},
+      {:progress_template,
+       "download:PF:%(progress.{status,downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j"},
       overwrite_behaviour,
       # This makes the date metadata conform to what jellyfin expects
       parse_metadata: "%(upload_date>%Y-%m-%d)s:(?P<meta_date>.+)"
