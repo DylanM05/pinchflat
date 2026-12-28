@@ -27,6 +27,20 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
   end
 
   describe "kickoff_with_task/2" do
+    test "prevents overlapping downloads even with different options", %{media_item: item} do
+      assert {:ok, task} = MediaDownloadWorker.kickoff_with_task(item)
+      Repo.get!(Oban.Job, task.job_id) |> change(state: "executing") |> Repo.update!()
+
+      for args <- [%{force: true}, %{quality_upgrade?: true}] do
+        assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item, args)
+      end
+
+      assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(media_item_fixture())
+      Repo.get!(Oban.Job, task.job_id) |> change(state: "completed") |> Repo.update!()
+      assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(item, %{force: true})
+      assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item)
+    end
+
     test "starts the worker", %{media_item: media_item} do
       assert [] = all_enqueued(worker: MediaDownloadWorker)
       assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(media_item)
