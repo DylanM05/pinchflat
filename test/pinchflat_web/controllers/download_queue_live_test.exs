@@ -88,6 +88,14 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     end
   end
 
+  test "history puts recent downloads ahead of more recently indexed videos", %{conn: conn} do
+    media_item_fixture(title: "Latest download", media_downloaded_at: now())
+    media_item_fixture(title: "Older download", media_downloaded_at: now_minus(1, :day))
+    {:ok, _, html} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "downloaded"})
+    assert html =~ ~r/Latest download.*Older download/s
+    refute html =~ "Indexed At"
+  end
+
   test "blocked downloads appear separately until a file is saved", %{conn: conn} do
     item = media_item_fixture(media_filepath: nil, last_error: "This video is available to this channel's members")
     {:ok, _, pending} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "pending"})
@@ -131,6 +139,8 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
   test "retry one clears a hold only once and does not force a download", %{conn: conn} do
     item = media_item_fixture(media_filepath: nil, last_error: "Video unavailable")
     {:ok, view, _} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "blocked"})
+    refute has_element?(view, "button[phx-click=retry]")
+    assert view |> element("button[phx-click=review]") |> render_click() =~ "Edit source"
     assert view |> element("button[phx-click=retry]") |> render_click() =~ "Added to the download queue"
     assert Repo.reload!(item).download_hold == nil
     assert {:error, :not_queued} = RetryBlockedWorker.retry(item.id, "all")
