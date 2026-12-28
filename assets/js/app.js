@@ -39,6 +39,29 @@ let liveSocket = new LiveSocket(document.body.dataset.socketPath, Socket, {
     }
   },
   hooks: {
+    RefreshVisible: {
+      mounted() {
+        this.timer = setInterval(() => {
+          if (
+            !document.hidden &&
+            this.el.getClientRects().length &&
+            !this.busy &&
+            this.liveSocket.isConnected()
+          ) {
+            this.busy = true
+            this.pushEvent(this.el.dataset.refresh || 'reload_page', {}, () => {
+              this.busy = false
+            })
+          }
+        }, 5000)
+      },
+      reconnected() {
+        this.busy = false
+      },
+      destroyed() {
+        clearInterval(this.timer)
+      }
+    },
     'supress-enter-submission': {
       mounted() {
         this.el.addEventListener('keypress', (event) => {

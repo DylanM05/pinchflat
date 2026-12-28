@@ -10,7 +10,12 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
 
   def render(%{total_record_count: 0} = assigns) do
     ~H"""
-    <div class="mb-4 flex items-center">
+    <div
+      id={"source-media-#{@media_state}"}
+      phx-hook="RefreshVisible"
+      data-refresh="refresh_visible"
+      class="mb-4 flex items-center"
+    >
       <.icon_button icon_name="hero-arrow-path" class="h-10 w-10" phx-click="reload_page" />
       <p class="ml-2">Nothing Here!</p>
     </div>
@@ -19,7 +24,7 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
 
   def render(assigns) do
     ~H"""
-    <div>
+    <div id={"source-media-#{@media_state}"} phx-hook="RefreshVisible" data-refresh="refresh_visible">
       <header class="flex justify-between items-center mb-4">
         <span class="flex items-center">
           <.icon_button icon_name="hero-arrow-path" class="h-10 w-10" phx-click="reload_page" tooltip="Refresh" />
@@ -122,10 +127,14 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
     {:noreply, socket}
   end
 
-  def handle_info(%{topic: "media_table", event: "reload"}, %{assigns: assigns} = socket) do
+  def handle_event("refresh_visible", _, %{assigns: assigns} = socket) do
     new_assigns = fetch_pagination_attributes(assigns.base_query, assigns.page, assigns.search_term)
 
     {:noreply, assign(socket, new_assigns)}
+  end
+
+  def handle_info(%{topic: "media_table", event: "reload"}, socket) do
+    handle_event("refresh_visible", %{}, socket)
   end
 
   defp fetch_pagination_attributes(base_query, page, ""), do: fetch_pagination_attributes(base_query, page, nil)

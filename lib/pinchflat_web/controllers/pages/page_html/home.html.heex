@@ -50,11 +50,19 @@
       )}
     </:tab>
     <:tab title="Pending" id="pending">
+      <p class="mb-3 text-sm">
+        Pending includes eligible videos without a file, even after a failed attempt or when downloads are disabled.
+        <a href="#tab-queue" class="underline text-white">See the download queue</a>
+        for the actual order.
+      </p>
       {live_render(
         @conn,
         Pinchflat.Pages.HistoryTableLive,
         session: %{"media_state" => "pending"}
       )}
+    </:tab>
+    <:tab title="Download Queue" id="queue">
+      {live_render(@conn, Pinchflat.Pages.DownloadQueueLive)}
     </:tab>
     <:tab title="Active Tasks" id="active-tasks">
       {live_render(@conn, Pinchflat.Pages.JobTableLive)}
