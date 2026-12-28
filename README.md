@@ -205,6 +205,21 @@ As pointed out in [#137](https://github.com/kieraneglin/pinchflat/issues/137), S
 
 If you change this setting and it works well for you, please leave a comment on [#137](https://github.com/kieraneglin/pinchflat/issues/137)! Doubly so if it does _not_ work well.
 
+### SQLite maintenance
+
+SQLite keeps freed pages for reuse. Check how much space is reusable with
+`docker compose exec pinchflat python3 /app/database.py`. This report leaves your data unchanged.
+
+To reclaim space, stop every instance using this database. Allow free space equal to three times the database size for a backup and [SQLite VACUUM](https://www.sqlite.org/lang_vacuum.html).
+
+```sh
+docker compose stop pinchflat
+docker compose run --rm --no-deps pinchflat python3 /app/database.py --compact
+docker compose start pinchflat
+```
+
+If there are free pages, the command saves a verified `.bak` next to the database before rebuilding it. Keep the backup until you have checked the result, then move it off the volume to reclaim the space. No compaction runs on a schedule.
+
 ### Environment variables
 
 | Name                        | Required? | Default                   | Notes                                                                                                                                     |
