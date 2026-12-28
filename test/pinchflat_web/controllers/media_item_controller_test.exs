@@ -133,12 +133,13 @@ defmodule PinchflatWeb.MediaItemControllerTest do
       assert [_] = all_enqueued(worker: MediaDownloadWorker)
     end
 
-    test "doesn't freak out if the task is a duplicate", %{conn: conn} do
+    test "explains why an existing download was not queued again", %{conn: conn} do
       media_item = media_item_fixture()
 
-      MediaDownloadWorker.kickoff_with_task(media_item, %{force: true})
+      MediaDownloadWorker.kickoff_with_task(media_item)
 
-      post(conn, ~p"/sources/#{media_item.source_id}/media/#{media_item.id}/force_download")
+      conn = post(conn, ~p"/sources/#{media_item.source_id}/media/#{media_item.id}/force_download")
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "already queued or running"
       assert [_] = all_enqueued(worker: MediaDownloadWorker)
     end
 
