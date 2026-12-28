@@ -70,7 +70,7 @@ defmodule Pinchflat.SlowIndexing.MediaCollectionIndexingWorker do
   NOTE: Since indexing can take a LONG time, I should check what happens if an
   application restart occurs while a job is running. Will the job be lost?
 
-  Returns :ok | {:ok, %Task{}}
+  Returns :ok | {:ok, %Task{}} | {:error, :source_index_unavailable}
   """
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"id" => source_id} = args}) do
@@ -79,24 +79,24 @@ defmodule Pinchflat.SlowIndexing.MediaCollectionIndexingWorker do
     case {source.index_frequency_minutes, source.last_indexed_at} do
       {index_freq, _} when index_freq > 0 ->
         # If the indexing is on a schedule simply run indexing and reschedule
-        perform_indexing_and_notification(source, was_forced: args["force"])
-        maybe_enqueue_fast_indexing_task(source)
-        reschedule_indexing(source)
+        with :ok <- perform_indexing_and_notification(source, was_forced: args["force"]) do
+          maybe_enqueue_fast_indexing_task(source)
+          reschedule_indexing(source)
+        end
 
       {_, nil} ->
         # If the source has never been indexed, index it once
         # even if it's not meant to reschedule
         perform_indexing_and_notification(source, was_forced: args["force"])
-        :ok
 
       _ ->
         # If the source HAS been indexed and is not meant to reschedule,
         # perform a no-op (unless forced)
         if args["force"] do
           perform_indexing_and_notification(source, was_forced: true)
+        else
+          :ok
         end
-
-        :ok
     end
   rescue
     Ecto.NoResultsError -> Logger.info("#{__MODULE__} discarded: source #{source_id} not found")

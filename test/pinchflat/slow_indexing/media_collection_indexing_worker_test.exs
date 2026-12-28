@@ -57,6 +57,18 @@ defmodule Pinchflat.SlowIndexing.MediaCollectionIndexingWorkerTest do
       :ok
     end
 
+    test "returns failed indexes to Oban for retry without marking the source indexed" do
+      source = source_fixture(index_frequency_minutes: 10, last_indexed_at: nil)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes_for_collection, _, _, _ ->
+        {:error, "unexpected end of string"}
+      end)
+
+      assert {:error, :source_index_unavailable} = perform_job(MediaCollectionIndexingWorker, %{id: source.id})
+      refute Repo.reload!(source).last_indexed_at
+      refute_enqueued(worker: MediaCollectionIndexingWorker)
+    end
+
     test "indexes the source if it should be indexed" do
       expect(YtDlpRunnerMock, :run, fn _url, :get_media_attributes_for_collection, _opts, _ot, _addl_opts ->
         {:ok, ""}
