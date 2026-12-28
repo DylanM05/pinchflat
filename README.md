@@ -12,8 +12,7 @@
   </sup>
 </p>
 
-> [!NOTE]
-> **Pinchflat+** is an independently maintained fork of [Pinchflat](https://github.com/kieraneglin/pinchflat). If you already use Pinchflat, see [Switching images](#switching-images) to keep your library and settings. The badges, community links and app store listing below refer to the original project.
+**Pinchflat+** is an independently maintained fork of [Pinchflat](https://github.com/kieraneglin/pinchflat). If you already use Pinchflat, see [Switching images](#switching-images) to keep your library and settings. The badges, community links and app store listing below refer to the original project.
 
 > [!IMPORTANT]
 > (2025-02-14) [zakkarry](https://github.com/sponsors/zakkarry), who is a collaborator on [cross-seed](https://github.com/cross-seed/cross-seed) and an extremely helpful community member in general, is facing hard times due to medical debt and family illness. If you're able, please consider [sponsoring him on GitHub](https://github.com/sponsors/zakkarry) or donating via [buymeacoffee](https://tip.ary.dev). Tell him I sent you!
