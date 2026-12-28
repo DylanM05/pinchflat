@@ -35,7 +35,14 @@ system_arch =
     true -> "unknown"
   end
 
+database_timeout =
+  case Integer.parse(System.get_env("DATABASE_TIMEOUT_MS", "15000")) do
+    {ms, ""} when ms > 0 and ms <= 4_294_967_295 -> ms
+    _ -> raise ArgumentError, "DATABASE_TIMEOUT_MS must be an integer between 1 and 4294967295"
+  end
+
 config :pinchflat, Pinchflat.Repo,
+  timeout: database_timeout,
   load_extensions: [
     Path.join([:code.priv_dir(:pinchflat), "repo", "extensions", "sqlean-linux-#{system_arch}", "sqlean"])
   ]
