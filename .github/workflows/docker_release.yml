@@ -1,4 +1,4 @@
-name: Docker Release
+name: Test and publish image
 
 on:
   workflow_dispatch:
@@ -19,15 +19,24 @@ on:
 
   push:
     branches:
-      - master
       - maintenance/baseline
   release:
     types:
       - published
 
+# All writers of :dev share one slot. Keep releases and custom tags separate.
+concurrency:
+  group: docker-${{ github.event_name == 'release' && github.run_id || inputs.docker_tags || 'dev' }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
 jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/lint_and_test.yml
+
   build_and_push_docker:
-    if: github.ref != 'refs/heads/maintenance/baseline' || github.event_name != 'push' || contains(github.event.head_commit.message, '[publish dev]')
+    needs: test
     runs-on: ubuntu-latest
     env:
       dev_arch: 'linux/amd64'
