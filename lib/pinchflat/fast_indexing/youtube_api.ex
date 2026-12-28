@@ -109,7 +109,7 @@ defmodule Pinchflat.FastIndexing.YoutubeApi do
 
         current_index =
           Agent.get_and_update(pid, fn current ->
-            {current, rem(current + 1, length(keys))}
+            {rem(current, length(keys)), rem(current + 1, length(keys))}
           end)
 
         Enum.at(keys, current_index)
