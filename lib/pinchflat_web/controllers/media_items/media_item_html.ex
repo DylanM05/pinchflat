@@ -34,7 +34,7 @@ defmodule PinchflatWeb.MediaItems.MediaItemHTML do
         <code class="break-all">{Cookies.path()}</code>
         <%= case @status do %>
           <% :unreadable -> %>
-            cannot be read. Check the file permissions for the Pinchflat user.
+            cannot be read. Check the file permissions for the user running {Pinchflat.display_name()}.
           <% :present -> %>
             contains data. If verification persists with cookies enabled, try a fresh YouTube export.
           <% status -> %>

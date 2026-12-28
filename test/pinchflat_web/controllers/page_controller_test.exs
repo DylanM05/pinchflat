@@ -13,7 +13,7 @@ defmodule PinchflatWeb.PageControllerTest do
       Settings.set(onboarding: false)
 
       conn = get(conn, ~p"/?onboarding=1")
-      assert html_response(conn, 200) =~ "Welcome to Pinchflat"
+      assert html_response(conn, 200) =~ "Welcome to Pinchflat+"
     end
 
     test "sets the onboarding setting to false if you pass the corrent query param", %{conn: conn} do
@@ -28,7 +28,10 @@ defmodule PinchflatWeb.PageControllerTest do
       Settings.set(onboarding: false)
 
       conn = get(conn, ~p"/")
-      assert html_response(conn, 200) =~ "MENU"
+      html = html_response(conn, 200)
+      assert html =~ "MENU"
+      assert html =~ ~s(alt="Pinchflat+")
+      assert html =~ "Pinchflat+ #{Application.spec(:pinchflat, :vsn)}"
     end
   end
 end
