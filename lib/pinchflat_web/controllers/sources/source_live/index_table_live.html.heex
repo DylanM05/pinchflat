@@ -1,22 +1,27 @@
 <div class="flex flex-col">
-  <div :if={@sources != []} class="flex items-center gap-4 px-4 py-3 text-sm">
-    <button type="button" phx-click="bulk_edit" class="text-white underline">
-      {if @selection, do: "Cancel", else: "Bulk edit"}
-    </button>
-    <button :if={@selection} type="button" phx-click="select_all" class="text-white underline">
-      Select all {@total_record_count} across pages
-    </button>
-    <span :if={@selection}>{map_size(@selection)} selected</span>
+  <div :if={@sources != []} class="flex flex-wrap items-center gap-4 px-4 py-3 text-sm">
+    <label class="flex items-center gap-2">
+      <input
+        type="checkbox"
+        phx-click="select_all"
+        checked={map_size(@selection || %{}) == @total_record_count}
+        class="rounded"
+      /> Select all {@total_record_count} across pages
+    </label>
     <span :if={@message} role="status" class="text-white">{@message}</span>
+    <button :if={@selection} phx-click="clear" class="ml-auto hover:underline">Clear</button>
+    <button :if={@selection} phx-click="edit" class="rounded bg-primary px-3 py-2 text-white">
+      Edit {map_size(@selection)} selected
+    </button>
   </div>
-  <form
-    :if={@selection && map_size(@selection) > 0}
-    id="bulk-settings"
-    phx-change="bulk_change"
-    phx-submit="bulk_save"
-    class="px-4 pb-4"
-  >
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+  <.modal :if={@step} id="edit-selection" show on_cancel={JS.push("cancel")}>
+    <h2 id="edit-selection-title" class="text-xl font-semibold text-white">
+      {if @step == :review, do: "Review changes", else: "Edit selected sources"}
+    </h2>
+    <p id="edit-selection-description" class="mb-5 text-sm">
+      Settings you leave unchanged keep their values on each source.
+    </p>
+    <form :if={@step == :edit} id="bulk-settings" phx-change="bulk_change" phx-submit="review" class="space-y-3">
       <.input
         :for={{field, label, options} <- settings()}
         type="select"
@@ -25,51 +30,82 @@
         value={@changes[to_string(field)]}
         label={label}
         options={options}
-        prompt={prompt(@selection, field)}
+        prompt={prompt(@selection, field, options)}
       />
+      <div class="flex justify-end gap-4">
+        <button type="button" phx-click="cancel">Cancel</button>
+        <button
+          class="rounded bg-primary px-4 py-2 text-white disabled:opacity-50"
+          disabled={!has_edits?(@selection, @changes)}
+        >
+          Review changes
+        </button>
+      </div>
+    </form>
+    <div :if={@step == :review}>
+      <div class="max-h-80 divide-y divide-strokedark overflow-y-auto">
+        <div :for={source <- Enum.sort_by(Map.values(@selection), & &1.custom_name)} class="py-3">
+          <p class="font-semibold text-white">{source.custom_name}</p>
+          <% edits = diff(source, @changes) %>
+          <p :if={edits == []} class="text-sm">No changes</p>
+          <p :for={{label, from, to} <- edits} class="text-sm">
+            {label} · {from} → <strong class="text-teal-300">{to}</strong>
+          </p>
+        </div>
+      </div>
+      <div class="mt-5 flex justify-end gap-4">
+        <button phx-click="edit">Back</button>
+        <button class="rounded bg-primary px-4 py-2 text-white" phx-click="bulk_save" phx-disable-with="Saving…">
+          Apply changes
+        </button>
+      </div>
     </div>
-    <button
-      type="submit"
-      class="mt-3 rounded bg-primary px-4 py-2 text-sm text-white disabled:opacity-50"
-      disabled={!Enum.any?(@changes, fn {_, value} -> value != "" end)}
-      phx-disable-with="Saving..."
-    >
-      Apply to {map_size(@selection)} selected
-    </button>
-  </form>
+  </.modal>
   <.table rows={@sources} table_class="text-white" sort_key={@sort_key} sort_direction={@sort_direction}>
     <:col :let={source} label="Name" sort_key="custom_name" class="truncate max-w-xs">
       <input
-        :if={@selection}
         type="checkbox"
         id={"select-source-#{source.id}"}
         aria-label={"Select #{source.custom_name}"}
         phx-click="select_source"
         phx-value-id={source.id}
-        checked={Map.has_key?(@selection, source.id)}
+        checked={Map.has_key?(@selection || %{}, source.id)}
         class="mr-2 rounded"
       />
-      <.subtle_link href={~p"/sources/#{source.id}"}>
-        {source.custom_name}
-      </.subtle_link>
+      <span
+        class="mr-2 hidden h-9 w-9 items-center justify-center rounded-full bg-meta-4 text-sm text-blue-300 sm:inline-flex"
+        aria-hidden="true"
+      >
+        {String.first(source.custom_name)}
+      </span>
+      <span class="inline-block max-w-48 align-middle">
+        <.link
+          class="block truncate font-semibold hover:underline"
+          title={source.custom_name}
+          href={~p"/sources/#{source.id}"}
+        >
+          {source.custom_name}
+        </.link>
+        <.link class="text-sm text-bodydark hover:underline" href={~p"/sources/#{source.id}/#tab-downloaded"}>
+          <.localized_number number={source.downloaded_count} />
+          <.pluralize count={source.downloaded_count} word="video" />
+        </.link>
+      </span>
     </:col>
-    <:col :let={source} label="Pending" sort_key="pending_count">
-      <.subtle_link href={~p"/sources/#{source.id}/#tab-pending"}>
-        <.localized_number number={source.pending_count} />
-      </.subtle_link>
-    </:col>
-    <:col :let={source} label="Downloaded" sort_key="downloaded_count">
-      <.subtle_link href={~p"/sources/#{source.id}/#tab-downloaded"}>
-        <.localized_number number={source.downloaded_count} />
-      </.subtle_link>
-    </:col>
-    <:col :let={source} label="Size" sort_key="media_size_bytes">
-      <.readable_filesize byte_size={source.media_size_bytes} />
-    </:col>
-    <:col :let={source} label="Media Profile" sort_key="media_profile_name" class="truncate max-w-xs">
-      <.subtle_link href={~p"/media_profiles/#{source.media_profile_id}"}>
+    <:col :let={source} label="Profile" sort_key="media_profile_name" class="truncate max-w-xs">
+      <.link href={~p"/media_profiles/#{source.media_profile_id}"} class="hover:underline">
         {source.media_profile.name}
-      </.subtle_link>
+      </.link>
+    </:col>
+    <:col :let={source} label="Check">{frequency(source)}</:col>
+    <:col :let={source} label="Cookies" sort_key="cookie_behaviour">{cookies(source.cookie_behaviour)}</:col>
+    <:col :let={source} label="Downloads" sort_key="download_media">
+      <span class={[
+        "rounded-full px-2 py-1 text-xs font-semibold",
+        if(source.download_media, do: "bg-teal-400/10 text-teal-300", else: "bg-meta-4 text-bodydark")
+      ]}>
+        {if source.download_media, do: "On", else: "Off"}
+      </span>
     </:col>
     <:col :let={source} label="Enabled?" sort_key="enabled">
       <span :if={@selection}>{if source.enabled, do: "Yes", else: "No"}</span>
@@ -85,7 +121,8 @@
     </:col>
   </.table>
 
-  <section class="flex justify-center my-5">
+  <p class="px-4 py-3 text-sm">Enabled sources still check for new videos when downloads are off.</p>
+  <section :if={@total_pages > 1} class="flex justify-center my-5">
     <.live_pagination_controls page_number={@page} total_pages={@total_pages} />
   </section>
 </div>

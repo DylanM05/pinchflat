@@ -26,7 +26,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
 
     socket
     |> assign(initial_params)
-    |> assign(selection: nil, changes: %{}, message: nil)
+    |> assign(step: nil, selection: nil, changes: %{}, message: nil)
     |> set_sources()
     |> then(&{:ok, &1})
   end
@@ -54,13 +54,11 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
     |> then(&{:noreply, &1})
   end
 
-  def handle_event("bulk_edit", _, socket) do
-    selection = if socket.assigns.selection, do: nil, else: %{}
-    {:noreply, socket |> assign(selection: selection, changes: %{}, message: nil) |> set_sources()}
-  end
+  def handle_event("clear", _, socket), do: {:noreply, select_sources(socket, %{})}
 
-  def handle_event("select_all", _, socket) do
-    {:noreply, assign(socket, selection: BulkEdit.select_all(), message: nil)}
+  def handle_event("select_all", _, %{assigns: assigns} = socket) do
+    all? = map_size(assigns.selection || %{}) == assigns.total_record_count
+    {:noreply, select_sources(socket, if(all?, do: %{}, else: BulkEdit.select_all()))}
   end
 
   def handle_event("select_source", %{"id" => id}, socket) do
@@ -73,29 +71,42 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
         source -> Map.put(selected, source.id, source)
       end
 
-    changes = if selection == %{}, do: %{}, else: socket.assigns.changes
-    {:noreply, assign(socket, selection: selection, changes: changes, message: nil)}
+    {:noreply, select_sources(socket, selection)}
   end
+
+  def handle_event("edit", _, %{assigns: %{selection: selection}} = socket) when is_map(selection) do
+    {:noreply, assign(socket, step: :edit)}
+  end
+
+  def handle_event("cancel", _, socket), do: {:noreply, assign(socket, changes: %{}, step: nil)}
 
   def handle_event("bulk_change", %{"settings" => changes}, socket) do
-    {:noreply, assign(socket, changes: changes, message: nil)}
+    {:noreply, assign(socket, changes: changes, step: :edit)}
   end
 
-  def handle_event("bulk_save", %{"settings" => params}, socket) do
-    ids = Map.keys(socket.assigns.selection || %{})
-
-    case BulkEdit.update(ids, params) do
-      {:ok, :ok} ->
-        socket = assign(socket, selection: nil, changes: %{}, message: "Source settings saved.")
-        {:noreply, set_sources(socket)}
-
-      {:error, :stale} ->
-        socket = assign(socket, selection: %{}, changes: %{}, message: "Source list changed. Select sources again.")
-        {:noreply, set_sources(socket)}
-
-      {:error, :invalid} ->
-        {:noreply, assign(socket, message: "Choose at least one valid setting. Nothing was changed.")}
+  def handle_event("review", %{"settings" => changes}, socket) do
+    if has_edits?(socket.assigns.selection, changes) do
+      {:noreply, assign(socket, step: :review, changes: changes)}
+    else
+      {:noreply, socket}
     end
+  end
+
+  def handle_event("bulk_save", _, %{assigns: %{step: :review} = assigns} = socket) do
+    message =
+      case BulkEdit.update(assigns.selection, assigns.changes) do
+        {:ok, :ok} -> "Source settings saved."
+        {:error, :stale} -> "Source list changed. Select sources again."
+        {:error, :invalid} -> "Choose at least one valid setting. Nothing was changed."
+      end
+
+    {:noreply, socket |> select_sources(%{}) |> assign(message: message) |> set_sources()}
+  end
+
+  def handle_event("bulk_save", _, socket), do: {:noreply, socket}
+
+  defp select_sources(socket, selected) do
+    assign(socket, selection: if(selected == %{}, do: nil, else: selected), changes: %{}, step: nil, message: nil)
   end
 
   defp settings do
@@ -109,19 +120,45 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
     ]
   end
 
-  defp prompt(selection, field) do
+  defp has_edits?(selection, changes),
+    do: Enum.any?(selection || %{}, fn {_, source} -> diff(source, changes) != [] end)
+
+  defp diff(source, changes) do
+    for {field, label, options} <- settings(),
+        {to, value} <- options,
+        to_string(value) == changes[to_string(field)],
+        to_string(Map.fetch!(source, field)) != to_string(value) do
+      {label, current(options, Map.fetch!(source, field)), to}
+    end
+  end
+
+  defp current(options, value),
+    do: Enum.find_value(options, fn {label, v} -> if to_string(v) == to_string(value), do: label end)
+
+  defp prompt(selection, field, options) do
     case Enum.uniq_by(Map.values(selection), &Map.fetch!(&1, field)) do
-      [_] -> "Keep unchanged"
+      [source] -> "Keep unchanged · #{current(options, Map.fetch!(source, field))}"
       _ -> "Mixed · keep each value"
     end
   end
 
-  defp sort_attr(:pending_count), do: dynamic([s, mp, dl, pe], pe.pending_count)
-  defp sort_attr(:downloaded_count), do: dynamic([s, mp, dl], dl.downloaded_count)
-  defp sort_attr(:media_size_bytes), do: dynamic([s, mp, dl], dl.media_size_bytes)
+  defp sort_attr(:cookie_behaviour), do: dynamic([s], s.cookie_behaviour)
+  defp sort_attr(:download_media), do: dynamic([s], s.download_media)
   defp sort_attr(:media_profile_name), do: dynamic([s, mp], fragment("? COLLATE NOCASE", mp.name))
   defp sort_attr(:custom_name), do: dynamic([s], fragment("? COLLATE NOCASE", s.custom_name))
   defp sort_attr(:enabled), do: dynamic([s], s.enabled)
+
+  defp frequency(%{fast_index: true}), do: "Every #{Source.fast_index_frequency()} min"
+  defp frequency(%{index_frequency_minutes: minutes}) when minutes <= 0, do: "Once"
+  defp frequency(%{index_frequency_minutes: 1440}), do: "Daily"
+  defp frequency(%{index_frequency_minutes: 10_080}), do: "Weekly"
+  defp frequency(%{index_frequency_minutes: 43_200}), do: "Monthly"
+  defp frequency(%{index_frequency_minutes: minutes}) when rem(minutes, 60) == 0, do: "Every #{div(minutes, 60)} h"
+  defp frequency(%{index_frequency_minutes: minutes}), do: "Every #{minutes} min"
+
+  defp cookies(:all_operations), do: "Always"
+  defp cookies(:when_needed), do: "When needed"
+  defp cookies(:disabled), do: "Off"
 
   defp set_sources(%{assigns: assigns} = socket) do
     sources =
@@ -138,18 +175,8 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
     downloaded_subquery =
       from(
         m in MediaItem,
-        select: %{downloaded_count: count(m.id), source_id: m.source_id, media_size_bytes: sum(m.media_size_bytes)},
+        select: %{downloaded_count: count(m.id), source_id: m.source_id},
         where: ^MediaQuery.downloaded(),
-        group_by: m.source_id
-      )
-
-    pending_subquery =
-      from(
-        m in MediaItem,
-        inner_join: s in assoc(m, :source),
-        inner_join: mp in assoc(s, :media_profile),
-        select: %{pending_count: count(m.id), source_id: m.source_id},
-        where: ^MediaQuery.pending(),
         group_by: m.source_id
       )
 
@@ -158,16 +185,9 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
       inner_join: mp in assoc(s, :media_profile),
       left_join: d in subquery(downloaded_subquery),
       on: d.source_id == s.id,
-      left_join: p in subquery(pending_subquery),
-      on: p.source_id == s.id,
-      on: d.source_id == s.id,
       where: is_nil(s.marked_for_deletion_at) and is_nil(mp.marked_for_deletion_at),
       preload: [media_profile: mp],
       select: map(s, ^Source.__schema__(:fields)),
-      select_merge: %{
-        downloaded_count: coalesce(d.downloaded_count, 0),
-        pending_count: coalesce(p.pending_count, 0),
-        media_size_bytes: coalesce(d.media_size_bytes, 0)
-      }
+      select_merge: %{downloaded_count: coalesce(d.downloaded_count, 0)}
   end
 end

@@ -29,6 +29,7 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     assert [{%{title: "First"}, 1}, _] = DownloadQueue.snapshot("available", 1).rows
     assert Repo.reload!(first).priority == 0
 
+    view |> element("#queued-#{next.id} button[phx-click=details]") |> render_click()
     view |> element("button[phx-click=remove][phx-value-id='#{next.id}']") |> render_click()
     assert Repo.reload!(next).state == "cancelled"
     refute render(view) =~ "Job ##{next.id}"
@@ -40,7 +41,7 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     running |> Ecto.Changeset.change(state: "executing", attempted_at: DateTime.utc_now()) |> Repo.update!()
     {:ok, view, html} = live_isolated(conn, DownloadQueueLive)
     assert html =~ "No downloads in this view"
-    assert render_click(view, "filter", %{"state" => "executing"}) =~ "Running job"
+    assert html =~ "Running job"
     assert {:ok, 0} = DownloadQueue.change_job("remove", running.id)
     assert Repo.reload!(running).state == "executing"
 
@@ -54,7 +55,8 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     job |> Ecto.Changeset.change(state: "executing", attempted_at: DateTime.utc_now()) |> Repo.update!()
     {:ok, view, html} = live_isolated(conn, DownloadQueueLive)
     refute html =~ "Stream progress"
-    assert render_click(view, "filter", %{"state" => "executing"}) =~ "Preparing"
+    assert html =~ "Preparing"
+    assert render_click(view, "filter", %{"state" => "scheduled"}) =~ "Test video"
 
     Progress.track(job.id, fn ->
       data = %{status: :downloading, downloaded: 1024, total: 4096, speed: 512.5, eta: 65}
@@ -63,10 +65,14 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
       assert has_element?(view, "progress[aria-label='Stream progress for Test video'][value='25']")
       assert html =~ "25%"
       assert html =~ "513"
-      assert has_element?(view, "td span", "/s")
+      assert has_element?(view, "span", "/s total")
       assert html =~ "ETA 1m 5s"
 
-      Progress.update(%{data | total: nil, eta: nil, speed: nil})
+      Registry.update_value(Progress, job.id, &%{&1 | changed_at: &1.changed_at - 125})
+      assert render_click(view, "reload_page") =~ "Waiting for data"
+      refute render(view) =~ "/s total"
+
+      Progress.update(%{data | downloaded: 2048, total: nil, eta: nil, speed: nil})
       html = render_click(view, "reload_page")
       assert html =~ "downloaded"
       refute html =~ "ETA"
@@ -86,6 +92,14 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     for action <- ~w(prioritize remove retry), id <- [other.id, job.id] do
       assert {:ok, 0} = DownloadQueue.change_job(action, id)
     end
+  end
+
+  test "history puts recent downloads ahead of more recently indexed videos", %{conn: conn} do
+    media_item_fixture(title: "Latest download", media_downloaded_at: now())
+    media_item_fixture(title: "Older download", media_downloaded_at: now_minus(1, :day))
+    {:ok, _, html} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "downloaded"})
+    assert html =~ ~r/Latest download.*Older download/s
+    refute html =~ "Indexed At"
   end
 
   test "blocked downloads appear separately until a file is saved", %{conn: conn} do
@@ -131,6 +145,8 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
   test "retry one clears a hold only once and does not force a download", %{conn: conn} do
     item = media_item_fixture(media_filepath: nil, last_error: "Video unavailable")
     {:ok, view, _} = live_isolated(conn, HistoryTableLive, session: %{"media_state" => "blocked"})
+    refute has_element?(view, "button[phx-click=retry]")
+    assert view |> element("button[phx-click=review]") |> render_click() =~ "Edit source"
     assert view |> element("button[phx-click=retry]") |> render_click() =~ "Added to the download queue"
     assert Repo.reload!(item).download_hold == nil
     assert {:error, :not_queued} = RetryBlockedWorker.retry(item.id, "all")

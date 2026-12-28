@@ -37,6 +37,11 @@ defmodule PinchflatWeb.PageControllerTest do
       conn = get(conn, ~p"/")
       html = html_response(conn, 200)
       assert html =~ "MENU"
+      assert html =~ ~s(href="#tab-queue")
+      assert html =~ "Needs attention"
+      assert html =~ ~s(href="#tab-downloaded")
+      refute html =~ "Active Tasks"
+      refute html =~ "history-pending"
       assert html =~ ~s(alt="Pinchflat+")
       assert html =~ "Pinchflat+ #{Application.spec(:pinchflat, :vsn)}"
     end

@@ -1,6 +1,6 @@
 <div class="mb-6 flex gap-3 flex-row items-center justify-between">
   <h2 class="text-title-md2 font-bold text-black dark:text-white">Sources</h2>
-  <nav class="flex items-center justify-between gap-6">
+  <nav x-data class="flex items-center justify-between gap-6">
     <.link href={opml_feed_url(@conn)} x-data="{ copied: false }" x-on:click={~s"
           $event.preventDefault();
           copyWithCallbacks(
@@ -12,11 +12,68 @@
       Copy OPML <span class="hidden sm:inline">Feed</span>
       <span x-show="copied" x-transition.duration.150ms><.icon name="hero-check" class="ml-2 h-4 w-4" /></span>
     </.link>
-    <.link href={~p"/sources/new"}>
-      <.button color="bg-primary" rounding="rounded-lg">
-        <span class="font-bold mx-2">+</span> New <span class="hidden sm:inline pl-1">Source</span>
-      </.button>
-    </.link>
+    <button
+      type="button"
+      x-on:click="$refs.add.showModal()"
+      class="rounded-lg bg-primary px-4 py-2 font-semibold text-white"
+    >
+      <.icon name="hero-plus" class="h-4 w-4" /> New source
+    </button>
+    <dialog
+      id="quick-add"
+      x-ref="add"
+      aria-labelledby="quick-add-title"
+      class="m-auto w-full max-w-lg rounded-xl border border-strokedark bg-boxdark p-6 text-bodydark backdrop:bg-black/60"
+    >
+      <h2 id="quick-add-title" class="text-xl font-bold text-white">New source</h2>
+      <p id="quick-add-description" class="mt-1 text-sm">
+        Add a channel or playlist using the default source settings.
+      </p>
+      <.form for={%{}} as={:source} action={~p"/sources"} class="mt-4 space-y-4" x-data="{ limited: 'false' }">
+        <.input
+          type="url"
+          id="source-url"
+          name="source[original_url]"
+          value=""
+          label="Source URL"
+          required
+          placeholder="https://youtube.com/@…"
+        />
+        <.input
+          type="select"
+          id="source-profile"
+          name="source[media_profile_id]"
+          value=""
+          label="Media profile"
+          options={@profiles}
+          required
+        />
+        <label class="block text-white">
+          First index
+          <select x-model="limited" class="mt-2 w-full rounded bg-form-input">
+            <option value="false">All videos</option>
+            <option value="true">Limit videos</option>
+          </select>
+        </label>
+        <template x-if="limited === 'true'">
+          <.input
+            type="number"
+            id="source-limit"
+            name="source[initial_index_limit]"
+            value="50"
+            label="Maximum videos"
+            min="1"
+            required
+            help="Only the first check is limited. Later checks can include older videos."
+          />
+        </template>
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 text-white">
+          <.link href={~p"/sources/new"} class="underline">All settings</.link>
+          <button type="button" class="ml-auto" x-on:click="$refs.add.close()">Cancel</button>
+          <button type="submit" class="rounded-lg bg-primary px-4 py-2 font-semibold">Add source</button>
+        </div>
+      </.form>
+    </dialog>
   </nav>
 </div>
 
@@ -31,3 +88,5 @@
     )}
   </div>
 </div>
+
+{live_render(@conn, PinchflatWeb.Sources.SourceLive.CookieCheckLive)}

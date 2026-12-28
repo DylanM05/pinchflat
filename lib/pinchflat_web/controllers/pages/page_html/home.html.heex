@@ -1,77 +1,44 @@
-<div class="grid grid-cols-1 gap-4 md:grid-cols-4">
-  <div class="flex flex-col justify-center rounded-sm border px-7.5 py-6 shadow-default border-strokedark bg-boxdark">
-    <a href={~p"/media_profiles"} class="flex flex-col items-center py-2">
-      <span class="text-md font-medium">
-        Media <.pluralize count={@media_profile_count} word="Profile" />
+<div
+  x-data={"{ tab: getTabFromHash('queue', 'queue'), blocked: #{@blocked_count}, get active() { return ['blocked','downloaded'].includes(this.tab) ? this.tab : 'queue' } }"}
+  @hashchange.window="tab = getTabFromHash(tab, 'queue')"
+  @phx:attention.window="blocked = $event.detail.count"
+>
+  <h1 class="text-title-md2 font-bold text-white">Downloads</h1>
+  <p class="mt-1 text-sm text-bodydark">
+    <.link href={~p"/sources"} class="hover:underline">
+      <.localized_number number={@source_count} /> <.pluralize count={@source_count} word="source" />
+    </.link>
+    · <.localized_number number={@media_item_count} /> <.pluralize count={@media_item_count} word="video" /> ·
+    <.readable_filesize byte_size={@media_item_size} />
+  </p>
+  <nav aria-label="Downloads" class="my-5 flex gap-4 border-b border-strokedark text-sm font-semibold sm:gap-7">
+    <a
+      :for={{id, label} <- [{"queue", "Queue"}, {"blocked", "Needs attention"}, {"downloaded", "History"}]}
+      href={"#tab-#{id}"}
+      x-bind:class={"active === '#{id}' ? 'border-primary text-white' : 'border-transparent'"}
+      class="border-b-2 pb-3 hover:text-white"
+    >
+      {label}
+      <span
+        :if={id == "blocked"}
+        x-show="blocked > 0"
+        x-text="blocked"
+        class="ml-1 rounded bg-amber-400/10 px-1.5 py-0.5 text-xs text-amber-400"
+      >
+        {@blocked_count}
       </span>
-      <h4 class="text-title-md font-bold text-white">
-        <.localized_number number={@media_profile_count} />
-      </h4>
     </a>
+  </nav>
+  <div x-show="active === 'queue'">
+    {live_render(@conn, Pinchflat.Pages.DownloadQueueLive)}
+    {live_render(@conn, Pinchflat.Pages.JobTableLive)}
   </div>
-  <div class="flex flex-col justify-center rounded-sm border px-7.5 py-6 shadow-default border-strokedark bg-boxdark">
-    <a href={~p"/sources"} class="flex flex-col items-center py-2">
-      <span class="text-md font-medium">
-        <.pluralize count={@source_count} word="Source" />
-      </span>
-      <h4 class="text-title-md font-bold text-white">
-        <.localized_number number={@source_count} />
-      </h4>
-    </a>
+  <div
+    :for={state <- ["blocked", "downloaded"]}
+    x-cloak
+    x-show={"active === '#{state}'"}
+    class="rounded-lg border border-strokedark bg-boxdark p-4"
+  >
+    {live_render(@conn, Pinchflat.Pages.HistoryTableLive, session: %{"media_state" => state})}
   </div>
-  <div class="flex flex-col justify-center rounded-sm border px-7.5 py-6 shadow-default border-strokedark bg-boxdark">
-    <span class="flex flex-col items-center py-2">
-      <span class="text-md font-medium">
-        <.pluralize count={@media_item_count} word="Download" />
-      </span>
-      <h4 class="text-title-md font-bold text-white">
-        <.localized_number number={@media_item_count} />
-      </h4>
-    </span>
-  </div>
-  <div class="flex flex-col justify-center rounded-sm border px-7.5 py-6 shadow-default border-strokedark bg-boxdark">
-    <span class="flex flex-col items-center py-2">
-      <span class="text-md font-medium">Library Size</span>
-      <h4 class="text-title-md font-bold text-white">
-        <.readable_filesize byte_size={@media_item_size} />
-      </h4>
-    </span>
-  </div>
-</div>
-
-<div class="rounded-sm border shadow-default border-strokedark bg-boxdark mt-4 p-5">
-  <span class="text-2xl font-medium mb-4">Media History</span>
-  <.tabbed_layout>
-    <:tab title="Downloaded" id="downloaded">
-      {live_render(
-        @conn,
-        Pinchflat.Pages.HistoryTableLive,
-        session: %{"media_state" => "downloaded"}
-      )}
-    </:tab>
-    <:tab title="Pending" id="pending">
-      <p class="mb-3 text-sm">
-        Upcoming streams are checked again during indexing.
-        <a href="#tab-queue" class="underline text-white">See the download queue</a>
-        for the actual order.
-      </p>
-      {live_render(
-        @conn,
-        Pinchflat.Pages.HistoryTableLive,
-        session: %{"media_state" => "pending"}
-      )}
-    </:tab>
-    <:tab title="Blocked" id="blocked">
-      <p class="mb-3 text-sm">
-        Open a video for details. After fixing access, retry one video or all matching videos. Disabled sources are skipped.
-      </p>
-      {live_render(@conn, Pinchflat.Pages.HistoryTableLive, session: %{"media_state" => "blocked"})}
-    </:tab>
-    <:tab title="Download Queue" id="queue">
-      {live_render(@conn, Pinchflat.Pages.DownloadQueueLive)}
-    </:tab>
-    <:tab title="Active Tasks" id="active-tasks">
-      {live_render(@conn, Pinchflat.Pages.JobTableLive)}
-    </:tab>
-  </.tabbed_layout>
 </div>
