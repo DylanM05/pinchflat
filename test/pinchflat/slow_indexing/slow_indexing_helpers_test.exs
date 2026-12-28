@@ -191,7 +191,9 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
         {:error, "failed", 1}
       end)
 
-      assert_raise MatchError, fn -> SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source) end
+      assert {:error, :source_index_unavailable} =
+               SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
+
       assert_receive {:path, path}
       refute File.exists?(path)
       assert is_nil(Repo.reload!(source).last_indexed_at)
