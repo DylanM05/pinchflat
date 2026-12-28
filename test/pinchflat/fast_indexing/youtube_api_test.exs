@@ -64,6 +64,23 @@ defmodule Pinchflat.FastIndexing.YoutubeApiTest do
       YoutubeApi.get_recent_media_ids(source)
     end
 
+    test "uses a remaining key when the configured list shrinks", %{source: source} do
+      expect(HTTPClientMock, :get, fn url, _headers ->
+        assert url =~ "key=key1"
+        {:ok, "{}"}
+      end)
+
+      assert {:ok, []} = YoutubeApi.get_recent_media_ids(source)
+      Settings.set(youtube_api_key: "key2")
+
+      expect(HTTPClientMock, :get, fn url, _headers ->
+        assert url =~ "key=key2"
+        {:ok, "{}"}
+      end)
+
+      assert {:ok, []} = YoutubeApi.get_recent_media_ids(source)
+    end
+
     test "calls the expected URL", %{source: source} do
       expect(HTTPClientMock, :get, fn url, headers ->
         api_base = "https://youtube.googleapis.com/youtube/v3/playlistItems"
