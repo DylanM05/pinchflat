@@ -344,18 +344,19 @@ defmodule Pinchflat.YtDlp.MediaTest do
   end
 
   describe "response_to_struct/1 when testing uploaded_at" do
-    test "parses the upload date from the timestamp if present" do
+    test "parses integer and floating-point timestamps at second precision" do
       response = %{
         "original_url" => "https://www.youtube.com/watch?v=TiZPUDkDYbk",
         "aspect_ratio" => 1.0,
         "duration" => 61,
-        "upload_date" => "20210101",
-        "timestamp" => 1_600_000_000
+        "upload_date" => "20210101"
       }
 
       expected_date = ~U[2020-09-13 12:26:40Z]
 
-      assert %Media{uploaded_at: ^expected_date} = Media.response_to_struct(response)
+      for timestamp <- [1_600_000_000, 1_600_000_000.0, 1_600_000_000.75] do
+        assert %Media{uploaded_at: ^expected_date} = Media.response_to_struct(Map.put(response, "timestamp", timestamp))
+      end
     end
 
     test "parses the upload date from the uploaded_at if timestamp is present but nil" do
