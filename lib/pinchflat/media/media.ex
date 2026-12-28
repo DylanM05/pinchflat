@@ -69,9 +69,12 @@ defmodule Pinchflat.Media do
   connection between pages while the caller writes jobs.
   """
   def stream_pending_media_refs(%Source{} = source, batch_size \\ 250) when batch_size > 0 do
+    stream_media_refs(pending_media_query(source), batch_size)
+  end
+
+  def stream_media_refs(query, batch_size \\ 250) when batch_size > 0 do
     query =
-      source
-      |> pending_media_query()
+      query
       |> order_by([m], asc: m.id)
       |> select([m], struct(m, [:id]))
       |> limit(^batch_size)
