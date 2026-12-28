@@ -48,8 +48,11 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
       <.table rows={@records} table_class="text-white">
         <:col :let={media_item} label="Title" class="max-w-xs">
           <section class="flex items-center space-x-1">
+            <% skipped =
+              @media_state == "other" && @source.skip_members_only && media_item.availability == "subscriber_only" %>
+            <span :if={skipped} class="text-xs text-bodydark whitespace-nowrap">Members only</span>
             <.download_error_link
-              :if={media_item.last_error}
+              :if={media_item.last_error && !skipped}
               message={media_item.last_error}
               href={~p"/sources/#{@source.id}/media/#{media_item.id}"}
             />
@@ -214,6 +217,6 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
 
   # Selecting only what we need GREATLY speeds up queries on large tables
   defp select_fields do
-    [:id, :title, :uploaded_at, :prevent_download, :last_error]
+    [:id, :title, :uploaded_at, :prevent_download, :last_error, :availability]
   end
 end

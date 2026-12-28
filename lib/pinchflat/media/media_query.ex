@@ -32,6 +32,14 @@ defmodule Pinchflat.Media.MediaQuery do
 
   def downloaded, do: dynamic([mi], not is_nil(mi.media_filepath))
   def download_prevented, do: dynamic([mi], mi.prevent_download == true)
+
+  def allowed_by_membership_filter do
+    dynamic(
+      [mi, source],
+      not source.skip_members_only or is_nil(mi.availability) or mi.availability != "subscriber_only"
+    )
+  end
+
   def culling_prevented, do: dynamic([mi], mi.prevent_culling == true)
   def redownloaded, do: dynamic([mi], not is_nil(mi.media_redownloaded_at))
   def upload_date_matches(other_date), do: dynamic([mi], fragment("date(?) = date(?)", mi.uploaded_at, ^other_date))
@@ -129,6 +137,7 @@ defmodule Pinchflat.Media.MediaQuery do
       [mi],
       not (^downloaded()) and
         not (^download_prevented()) and
+        ^allowed_by_membership_filter() and
         ^upload_date_after_source_cutoff() and
         ^format_matching_profile_preference() and
         ^matches_source_title_regex() and
@@ -141,6 +150,7 @@ defmodule Pinchflat.Media.MediaQuery do
       [mi, source],
       ^downloaded() and
         not (^download_prevented()) and
+        ^allowed_by_membership_filter() and
         not (^redownloaded()) and
         ^past_redownload_delay()
     )

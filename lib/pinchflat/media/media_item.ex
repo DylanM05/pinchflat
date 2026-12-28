@@ -28,6 +28,7 @@ defmodule Pinchflat.Media.MediaItem do
     :livestream,
     :source_id,
     :short_form_content,
+    :availability,
     :uploaded_at,
     :upload_date_index,
     :duration_seconds,
@@ -71,6 +72,7 @@ defmodule Pinchflat.Media.MediaItem do
     field :original_url, :string
     field :livestream, :boolean, default: false
     field :short_form_content, :boolean, default: false
+    field :availability, :string
     field :media_downloaded_at, :utc_datetime
     field :media_redownloaded_at, :utc_datetime
     field :uploaded_at, :utc_datetime

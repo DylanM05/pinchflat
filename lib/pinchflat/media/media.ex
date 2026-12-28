@@ -159,6 +159,9 @@ defmodule Pinchflat.Media do
   """
   def create_media_item_from_backend_attrs(source, media_attrs_struct) do
     attrs = Map.merge(%{source_id: source.id}, Map.from_struct(media_attrs_struct))
+    # Some index responses omit availability. Only explicit new information
+    # (for example an early-access video going public) should replace it.
+    attrs = if is_nil(attrs[:availability]), do: Map.delete(attrs, :availability), else: attrs
 
     %MediaItem{}
     |> MediaItem.changeset(attrs)

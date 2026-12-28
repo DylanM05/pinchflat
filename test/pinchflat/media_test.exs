@@ -427,6 +427,38 @@ defmodule Pinchflat.MediaTest do
   end
 
   describe "pending_download?/1" do
+    test "the membership filter is opt-in and independent of manual ignores" do
+      source = source_fixture()
+      item = media_item_fixture(source_id: source.id, media_filepath: nil, availability: "subscriber_only")
+      assert Media.pending_download?(item)
+      source |> change(skip_members_only: true) |> Repo.update!()
+      refute Media.pending_download?(item)
+      refute Repo.reload!(item).prevent_download
+
+      for availability <- [nil, "needs_auth", "public", "premium_only", "unlisted"] do
+        assert Media.pending_download?(
+                 media_item_fixture(source_id: source.id, media_filepath: nil, availability: availability)
+               )
+      end
+    end
+
+    test "a later public index makes early access videos eligible again" do
+      source = source_fixture(skip_members_only: true)
+
+      attrs =
+        media_attributes_return_fixture()
+        |> Jason.decode!()
+        |> Map.put("availability", "subscriber_only")
+        |> YtDlpMedia.response_to_struct()
+
+      {:ok, item} = Media.create_media_item_from_backend_attrs(source, attrs)
+      refute Media.pending_download?(item)
+      {:ok, _} = Media.create_media_item_from_backend_attrs(source, %{attrs | availability: nil})
+      refute Media.pending_download?(item)
+      {:ok, _} = Media.create_media_item_from_backend_attrs(source, %{attrs | availability: "public"})
+      assert Media.pending_download?(item)
+    end
+
     test "returns true when the media hasn't been downloaded" do
       media_item = media_item_fixture(%{media_filepath: nil})
 
