@@ -65,6 +65,18 @@ defmodule PinchflatWeb.SourceControllerTest do
   end
 
   describe "create source" do
+    test "rejects invalid limits before fetching and delays RSS for limited sources", %{conn: conn, create_attrs: attrs} do
+      invalid = post(conn, ~p"/sources", source: Map.put(attrs, :initial_index_limit, "0"))
+      assert html_response(invalid, 200) =~ "must be greater than 0"
+
+      expect(YtDlpRunnerMock, :run, &runner_function_mock/5)
+      created = post(conn, ~p"/sources", source: Map.merge(attrs, %{initial_index_limit: "5", fast_index: true}))
+      assert %{id: id} = redirected_params(created)
+      assert Pinchflat.Sources.get_source!(id).initial_index_limit == 5
+      refute_enqueued(worker: Pinchflat.FastIndexing.FastIndexingWorker)
+      assert_enqueued(worker: MediaCollectionIndexingWorker)
+    end
+
     test "redirects to show when data is valid", %{conn: conn, create_attrs: create_attrs} do
       expect(YtDlpRunnerMock, :run, 1, &runner_function_mock/5)
       conn = post(conn, ~p"/sources", source: create_attrs)

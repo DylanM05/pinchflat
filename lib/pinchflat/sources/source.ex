@@ -27,6 +27,7 @@ defmodule Pinchflat.Sources.Source do
     banner_filepath
     series_directory
     index_frequency_minutes
+    initial_index_limit
     fast_index
     cookie_behaviour
     download_media
@@ -78,6 +79,7 @@ defmodule Pinchflat.Sources.Source do
     field :collection_id, :string
     field :collection_type, Ecto.Enum, values: [:channel, :playlist]
     field :index_frequency_minutes, :integer, default: 60 * 24
+    field :initial_index_limit, :integer
     field :fast_index, :boolean, default: false
     field :cookie_behaviour, Ecto.Enum, values: [:disabled, :when_needed, :all_operations], default: :disabled
     field :download_media, :boolean, default: true
@@ -129,6 +131,7 @@ defmodule Pinchflat.Sources.Source do
     |> validate_title_regex()
     |> validate_min_and_max_durations()
     |> validate_number(:retention_period_days, greater_than_or_equal_to: 0)
+    |> validate_number(:initial_index_limit, greater_than: 0, less_than_or_equal_to: 2_147_483_647)
     # Ensures it ends with `.{{ ext }}` or `.%(ext)s` or similar (with a little wiggle room)
     |> validate_format(:output_path_template_override, MediaProfile.ext_regex(), message: "must end with .{{ ext }}")
     |> validate_format(:original_url, youtube_channel_or_playlist_regex(), message: "must be a channel or playlist URL")

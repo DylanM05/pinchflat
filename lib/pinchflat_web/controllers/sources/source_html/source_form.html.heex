@@ -48,6 +48,16 @@
       Indexing Options
     </h3>
 
+    <.input
+      :if={@method == "post"}
+      field={f[:initial_index_limit]}
+      type="number"
+      min="1"
+      label="First index limit"
+      placeholder="All videos"
+      help="Start with the first N videos in source order, usually newest first. Later indexes can include older videos."
+    />
+
     <section x-data="{ fastIndexingEnabled: null }">
       <.input
         field={f[:index_frequency_minutes]}
