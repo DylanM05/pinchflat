@@ -1,0 +1,88 @@
+defmodule Pinchflat.Downloading.DownloadQueue do
+  @moduledoc "A paginated view of actual download jobs, independent of media eligibility."
+  import Ecto.Query
+
+  alias Pinchflat.Repo
+  alias Pinchflat.Tasks.Task
+  alias Pinchflat.Utils.NumberUtils
+  alias Pinchflat.Downloading.MediaDownloadWorker
+
+  @worker Oban.Worker.to_string(MediaDownloadWorker)
+  @states ~w(available executing retryable scheduled)
+  @limit 10
+
+  def snapshot(state, page) when state in @states do
+    counts =
+      jobs()
+      |> group_by([j], j.state)
+      |> select([j], {j.state, count(j.id)})
+      |> Repo.all()
+      |> Map.new()
+
+    total_pages = max(ceil(Map.get(counts, state, 0) / @limit), 1)
+    page = NumberUtils.clamp(page, 1, total_pages)
+    offset = (page - 1) * @limit
+
+    # Match Oban.Engines.Lite.fetch_jobs/3 for runnable jobs. Future jobs
+    # aren't in that ordering until Oban makes them available.
+    order =
+      case state do
+        "available" -> [:priority, :scheduled_at, :id]
+        "executing" -> [:attempted_at, :id]
+        _ -> [:scheduled_at, :id]
+      end
+
+    rows =
+      from(j in jobs(),
+        join: t in Task,
+        on: t.job_id == j.id,
+        join: m in assoc(t, :media_item),
+        join: s in assoc(m, :source),
+        where: j.state == ^state,
+        order_by: ^order,
+        limit: @limit,
+        offset: ^offset,
+        select: %{
+          id: j.id,
+          priority: j.priority,
+          attempt: j.attempt,
+          max_attempts: j.max_attempts,
+          scheduled_at: j.scheduled_at,
+          attempted_at: j.attempted_at,
+          media_id: m.id,
+          title: m.title,
+          error: m.last_error,
+          source: s.custom_name,
+          source_id: s.id
+        }
+      )
+      |> Repo.all()
+      |> Enum.with_index(offset + 1)
+
+    %{counts: counts, rows: rows, page: page, total_pages: total_pages, queue: Oban.check_queue(queue: :media_fetching)}
+  end
+
+  # Scope each mutation by worker and current state so a stale click
+  # cannot cancel a download that has started or affect another queue.
+  def change_job(action, id) do
+    query = where(jobs(), [j], j.id == ^id)
+
+    case action do
+      "prioritize" ->
+        {count, _} = Repo.update_all(where(query, state: "available"), set: [priority: 0])
+        {:ok, count}
+
+      "retry" ->
+        Oban.retry_all_jobs(where(query, [j], j.state in ["scheduled", "retryable"]))
+
+      "remove" ->
+        Oban.cancel_all_jobs(where(query, [j], j.state != "executing"))
+    end
+  end
+
+  defp jobs do
+    from j in Oban.Job,
+      where: j.queue == "media_fetching" and j.worker == @worker and j.state in @states,
+      where: j.state != "available" or j.attempt < j.max_attempts
+  end
+end

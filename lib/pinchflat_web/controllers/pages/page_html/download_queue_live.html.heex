@@ -1,0 +1,80 @@
+<section id="download-queue" phx-hook="RefreshVisible">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap gap-2">
+      <button
+        :for={{state, label} <- @filters}
+        type="button"
+        phx-click="filter"
+        phx-value-state={state}
+        aria-pressed={@state == state}
+        class={[
+          "px-3 py-2 rounded text-sm",
+          if(@state == state, do: "bg-primary text-white", else: "bg-meta-4 hover:text-white")
+        ]}
+      >
+        {label} <.localized_number number={Map.get(@counts, state, 0)} />
+      </button>
+    </div>
+    <div class="flex items-center gap-3">
+      <button
+        :if={@queue}
+        type="button"
+        class="text-white underline"
+        phx-click={if @queue.paused, do: "resume", else: "pause"}
+      >
+        {if @queue.paused, do: "Resume downloads", else: "Pause downloads"}
+      </button>
+      <.icon_button icon_name="hero-arrow-path" class="h-10 w-10" phx-click="reload_page" tooltip="Refresh" />
+    </div>
+  </div>
+  <p class="my-3 text-sm">
+    <strong :if={@queue && @queue.paused} class="text-white">Paused until resumed or restarted.</strong>
+    Pausing lets running downloads finish. Up next follows priority, scheduled time, then job ID.
+  </p>
+  <p :if={@message} role="status" class="mb-3 text-white">{@message}</p>
+  <p :if={@rows == []} class="py-5 text-center">No downloads in this view.</p>
+  <div :if={@rows != []} class="overflow-x-auto">
+    <.table rows={@rows} table_class="text-white">
+      <:col :let={{_, position}} label="#">{position}</:col>
+      <:col :let={{job, _}} label="Video" class="max-w-xs">
+        <div class="truncate">
+          <.subtle_link href={~p"/sources/#{job.source_id}/media/#{job.media_id}"}>{job.title}</.subtle_link>
+        </div>
+        <div class="truncate text-sm text-bodydark">{job.source} · Job #{job.id}</div>
+        <div :if={job.error} class="text-sm text-amber-400">Last error · {download_error_summary(job.error)}</div>
+      </:col>
+      <:col :let={{job, _}} label="Priority">{if job.priority == 0, do: "Highest", else: job.priority}</:col>
+      <:col :let={{job, _}} label="Attempts">{job.attempt} / {job.max_attempts}</:col>
+      <:col :let={{job, _}} label={if @state == "executing", do: "Started", else: "Scheduled"}>
+        <.datetime_in_zone :if={@state == "executing"} datetime={job.attempted_at || job.scheduled_at} />
+        <.datetime_in_zone :if={@state != "executing"} datetime={job.scheduled_at} />
+      </:col>
+      <:col :let={{job, _}} :if={@state != "executing"} label="Actions">
+        <div class="flex gap-3 whitespace-nowrap text-sm">
+          <button
+            :if={@state == "available" && job.priority > 0}
+            phx-click="prioritize"
+            phx-value-id={job.id}
+            class="underline"
+          >
+            Prioritize
+          </button>
+          <button :if={@state != "available"} phx-click="retry" phx-value-id={job.id} class="underline">
+            Queue now
+          </button>
+          <button
+            phx-click="remove"
+            phx-value-id={job.id}
+            data-confirm="Remove this job? Future indexing can queue it again."
+            class="underline"
+          >
+            Remove
+          </button>
+        </div>
+      </:col>
+    </.table>
+  </div>
+  <section :if={@total_pages > 1} class="flex justify-center mt-5">
+    <.live_pagination_controls page_number={@page} total_pages={@total_pages} />
+  </section>
+</section>

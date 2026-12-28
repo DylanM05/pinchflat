@@ -10,7 +10,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
 
   def render(%{records: []} = assigns) do
     ~H"""
-    <div class="mb-4 flex items-center">
+    <div id={"history-#{@media_state}"} phx-hook="RefreshVisible" class="mb-4 flex items-center">
       <.icon_button icon_name="hero-arrow-path" class="h-10 w-10" phx-click="reload_page" />
       <p class="ml-2">Nothing Here!</p>
     </div>
@@ -19,7 +19,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
 
   def render(assigns) do
     ~H"""
-    <div>
+    <div id={"history-#{@media_state}"} phx-hook="RefreshVisible">
       <span class="mb-4 flex items-center">
         <.icon_button icon_name="hero-arrow-path" class="h-10 w-10" phx-click="reload_page" tooltip="Refresh" />
         <span class="ml-2">
@@ -48,7 +48,10 @@ defmodule Pinchflat.Pages.HistoryTableLive do
           <:col :let={media_item} label="Indexed At">
             {format_datetime(media_item.inserted_at)}
           </:col>
-          <:col :let={media_item} label="Downloaded At">
+          <:col :let={media_item} :if={@media_state == "pending"} label="Last issue" class="max-w-xs break-words">
+            {if media_item.last_error, do: download_error_summary(media_item.last_error), else: "—"}
+          </:col>
+          <:col :let={media_item} :if={@media_state == "downloaded"} label="Downloaded At">
             {format_datetime(media_item.media_downloaded_at)}
           </:col>
           <:col :let={media_item} label="Source" class="truncate max-w-xs">
@@ -70,7 +73,7 @@ defmodule Pinchflat.Pages.HistoryTableLive do
     base_query = generate_base_query(session["media_state"])
     pagination_attrs = fetch_pagination_attributes(base_query, page)
 
-    {:ok, assign(socket, Map.merge(pagination_attrs, %{base_query: base_query}))}
+    {:ok, assign(socket, Map.merge(pagination_attrs, %{base_query: base_query, media_state: session["media_state"]}))}
   end
 
   def handle_event("page_change", %{"direction" => direction}, %{assigns: assigns} = socket) do
