@@ -17,6 +17,15 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
       assert html =~ source.custom_name
     end
 
+    test "shows download settings separately from the indexing schedule", %{conn: conn} do
+      source_fixture(fast_index: true, cookie_behaviour: :when_needed, download_media: false)
+      {:ok, view, html} = live_isolated(conn, IndexTableLive, session: create_session())
+      assert html =~ "Every 10 min"
+      assert html =~ "When needed"
+      assert has_element?(view, "tbody td", "Off")
+      refute has_element?(view, "th", "Pending")
+    end
+
     test "omits sources that have marked_for_deletion_at set", %{conn: conn} do
       source = source_fixture(marked_for_deletion_at: DateTime.utc_now())
 
@@ -43,16 +52,20 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
       session = Map.put(create_session(), "results_per_page", 1)
       {:ok, view, _} = live_isolated(conn, IndexTableLive, session: session)
 
-      click_element(view, "button", "Bulk edit")
       click_element(view, "#select-source-#{first.id}")
       click_element(view, "span.pagination-next")
       click_element(view, "#select-source-#{second.id}")
 
+      click_element(view, "button", "Edit 2 selected")
       assert has_element?(view, "#bulk-download_media option", "Mixed")
-      assert has_element?(view, "#bulk-settings button[disabled]", "Apply to 2 selected")
+      assert has_element?(view, "#bulk-settings button[disabled]", "Review changes")
       form = form(view, "#bulk-settings", settings: %{cookie_behaviour: "when_needed"})
       render_change(form)
-      assert render_submit(form) =~ "Source settings saved"
+      assert render_submit(form) =~ "All Operations"
+      assert Repo.reload!(first).cookie_behaviour == :disabled
+      click_element(view, "button", "Back")
+      render_submit(form)
+      assert click_element(view, "button", "Apply changes") =~ "Source settings saved"
 
       assert %{download_media: true, cookie_behaviour: :when_needed, index_frequency_minutes: 75} = Repo.reload!(first)
       assert %{download_media: false, cookie_behaviour: :when_needed} = Repo.reload!(second)
@@ -66,12 +79,13 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
       session = Map.put(create_session(), "results_per_page", 1)
       {:ok, view, _} = live_isolated(conn, IndexTableLive, session: session)
 
-      click_element(view, "button", "Bulk edit")
-      click_element(view, "button", "Select all")
-      assert has_element?(view, "#bulk-settings button", "Apply to 2 selected")
+      click_element(view, "input[phx-click=select_all]")
+      click_element(view, "button", "Edit 2 selected")
+      assert has_element?(view, "#bulk-settings button", "Review changes")
 
       params = %{"skip_members_only" => "true", "download_media" => "false", "custom_name" => "ignored"}
-      render_submit(view, "bulk_save", %{"settings" => params})
+      render_submit(view, "review", %{"settings" => params})
+      click_element(view, "button", "Apply changes")
 
       for source <- [first, second] do
         assert %{download_media: false, skip_members_only: true} = updated = Repo.reload!(source)
@@ -85,15 +99,19 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
       first = source_fixture()
       second = source_fixture()
       {:ok, view, _} = live_isolated(conn, IndexTableLive, session: create_session())
-      click_element(view, "button", "Bulk edit")
-      click_element(view, "button", "Select all")
+      click_element(view, "input[phx-click=select_all]")
+      click_element(view, "button", "Edit 2 selected")
 
       params = %{"settings" => %{"enabled" => "false", "cookie_behaviour" => "invalid"}}
-      assert render_submit(view, "bulk_save", params) =~ "Nothing was changed"
+      render_submit(view, "review", params)
+      assert click_element(view, "button", "Apply changes") =~ "Nothing was changed"
       assert Repo.reload!(first).enabled
 
-      Repo.delete!(second)
-      assert render_submit(view, "bulk_save", %{"settings" => %{"enabled" => "false"}}) =~ "Source list changed"
+      click_element(view, "input[phx-click=select_all]")
+      click_element(view, "button", "Edit 2 selected")
+      render_submit(view, "review", %{"settings" => %{"enabled" => "false"}})
+      second |> Ecto.Changeset.change(download_media: false) |> Repo.update!()
+      assert click_element(view, "button", "Apply changes") =~ "Source list changed"
       assert Repo.reload!(first).enabled
     end
   end

@@ -22,9 +22,15 @@ defmodule Pinchflat.Downloading.Progress do
     end
   end
 
+  # Track changes in bytes, not how long the job has been running.
   def update(progress) do
+    now = System.monotonic_time(:second)
+
     for id <- Registry.keys(__MODULE__, self()) do
-      Registry.update_value(__MODULE__, id, fn _ -> progress end)
+      Registry.update_value(__MODULE__, id, fn previous ->
+        changed_at = if previous && previous.downloaded == progress.downloaded, do: previous.changed_at, else: now
+        Map.put(progress, :changed_at, changed_at)
+      end)
     end
   end
 

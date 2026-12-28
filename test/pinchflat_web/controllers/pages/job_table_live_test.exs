@@ -11,56 +11,21 @@ defmodule PinchflatWeb.Pages.JobTableLiveTest do
   alias Pinchflat.FastIndexing.FastIndexingWorker
 
   describe "initial rendering" do
-    test "shows message when no records", %{conn: conn} do
+    test "keeps downloads in the queue and hides inactive tasks", %{conn: conn} do
+      {_source, media_item, _, _} = create_media_item_job()
+      {scheduled, _, _} = create_source_job(:scheduled)
       {:ok, _view, html} = live_isolated(conn, JobTableLive, session: %{})
 
-      assert html =~ "Nothing Here!"
-      refute html =~ "Subject"
-    end
-
-    test "shows records when present", %{conn: conn} do
-      {_source, _media_item, _task, _job} = create_media_item_job()
-      {:ok, _view, html} = live_isolated(conn, JobTableLive, session: %{})
-
-      assert html =~ "Subject"
-    end
-
-    test "doesn't show records when not in executing state", %{conn: conn} do
-      {_source, _media_item, _task, _job} = create_media_item_job(:scheduled)
-      {_source, _media_item, _task, _job} = create_media_item_job(:completed)
-      {:ok, _view, html} = live_isolated(conn, JobTableLive, session: %{})
-
-      assert html =~ "Nothing Here!"
-      refute html =~ "Subject"
-    end
-  end
-
-  describe "job rendering" do
-    test "shows worker name", %{conn: conn} do
-      {_source, _media_item, _task, _job} = create_media_item_job()
-      {:ok, _view, html} = live_isolated(conn, JobTableLive, session: %{})
-
-      assert html =~ "Downloading Media"
-    end
-
-    test "shows the media item title", %{conn: conn} do
-      {_source, media_item, _task, _job} = create_media_item_job()
-      {:ok, _view, html} = live_isolated(conn, JobTableLive, session: %{})
-
-      assert html =~ media_item.title
-    end
-
-    test "shows a media item link", %{conn: conn} do
-      {_source, media_item, _task, _job} = create_media_item_job()
-      {:ok, _view, html} = live_isolated(conn, JobTableLive, session: %{})
-
-      assert html =~ ~p"/sources/#{media_item.source_id}/media/#{media_item}"
+      refute html =~ media_item.title
+      refute html =~ scheduled.custom_name
+      refute html =~ "Nothing Here!"
     end
 
     test "shows the source custom name", %{conn: conn} do
       {source, _task, _job} = create_source_job()
       {:ok, _view, html} = live_isolated(conn, JobTableLive, session: %{})
 
+      assert html =~ "Checking feed for"
       assert html =~ source.custom_name
     end
 
@@ -72,12 +37,13 @@ defmodule PinchflatWeb.Pages.JobTableLiveTest do
     end
 
     test "listens for job:state change events", %{conn: conn} do
-      {_source, _media_item, _task, _job} = create_media_item_job()
-      {:ok, _view, _html} = live_isolated(conn, JobTableLive, session: %{})
+      {:ok, view, _html} = live_isolated(conn, JobTableLive, session: %{})
+      {source, _, _} = create_source_job()
 
       PinchflatWeb.Endpoint.broadcast("job:state", "change", nil)
 
-      assert_receive %Phoenix.Socket.Broadcast{topic: "job:state", event: "change", payload: nil}
+      assert render(view) =~ source.custom_name
+      assert_push_event(view, "attention", %{count: 0}, 2000)
     end
   end
 
