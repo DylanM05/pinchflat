@@ -21,9 +21,9 @@ defmodule Pinchflat.YtDlp.CommandRunner do
 
   Additional Opts:
     - :output_filepath - the path to save the output to. If not provided, a temporary
-      file will be created and used. Useful for if you need a reference to the file
-      for a file watcher.
+      file will be created. Callers own any path they supply.
     - :stream_output - return a lazy line stream over the output file instead of reading it all at once.
+      The caller is responsible for removing the file after consuming the stream.
     - :use_cookies - if true, will add a cookie file to the command options. Will not
       attach a cookie file if the user hasn't set one up.
     - :skip_sleep_interval - if true, will not add the sleep interval options to the command.
@@ -35,7 +35,12 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   def run(url, action_name, command_opts, output_template, addl_opts \\ []) do
     Logger.debug("Running yt-dlp command for action: #{action_name}")
 
-    output_filepath = generate_output_filepath(addl_opts)
+    with_output_file(addl_opts[:output_filepath], fn output_filepath ->
+      run_to_file(url, command_opts, output_template, addl_opts, output_filepath)
+    end)
+  end
+
+  defp run_to_file(url, command_opts, output_template, addl_opts, output_filepath) do
     print_to_file_opts = [{:print_to_file, output_template}, output_filepath]
     user_configured_opts = cookie_file_options(addl_opts) ++ rate_limit_options(addl_opts) ++ misc_options()
     # These must stay in exactly this order, hence why I'm giving it its own variable.
@@ -97,12 +102,26 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     end
   end
 
-  defp generate_output_filepath(addl_opts) do
-    case Keyword.get(addl_opts, :output_filepath) do
-      nil -> FSUtils.generate_metadata_tmpfile(:json)
-      path -> path
+  defp with_output_file(nil, run) do
+    path = FSUtils.generate_metadata_tmpfile(:json)
+
+    try do
+      run.(path)
+    catch
+      kind, reason ->
+        File.rm(path)
+        :erlang.raise(kind, reason, __STACKTRACE__)
+    else
+      {:ok, %File.Stream{}} = stream ->
+        stream
+
+      result ->
+        File.rm(path)
+        result
     end
   end
+
+  defp with_output_file(path, run), do: run.(path)
 
   defp global_options do
     [
