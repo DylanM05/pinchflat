@@ -24,6 +24,13 @@ defmodule PinchflatWeb.PageControllerTest do
       refute Settings.get!(:onboarding)
     end
 
+    test "marks the active navigation link and labels global search", %{conn: conn} do
+      Settings.set(onboarding: false)
+      html = conn |> get(~p"/") |> html_response(200)
+      assert html =~ ~s(aria-current="page")
+      assert html =~ ~s(aria-label="Search all media")
+    end
+
     test "displays the home page when not onboarding", %{conn: conn} do
       Settings.set(onboarding: false)
 
