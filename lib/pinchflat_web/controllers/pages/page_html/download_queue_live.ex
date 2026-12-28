@@ -4,13 +4,13 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
   alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Downloading.Progress
 
-  @filters [{"available", "Up next"}, {"executing", "Running"}, {"retryable", "Retrying"}, {"scheduled", "Scheduled"}]
+  @filters [{"available", "Up next"}, {"retryable", "Retrying"}, {"scheduled", "Scheduled"}]
 
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(filters: @filters, message: nil) |> refresh("available", 1)}
+    {:ok, socket |> assign(filters: @filters, message: nil, detail: nil) |> refresh("available", 1)}
   end
 
-  def handle_event("filter", %{"state" => state}, socket) when state in ~w(available executing retryable scheduled) do
+  def handle_event("filter", %{"state" => state}, socket) when state in ~w(available retryable scheduled) do
     {:noreply, socket |> assign(message: nil) |> refresh(state, 1)}
   end
 
@@ -18,6 +18,9 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
     page = socket.assigns.page + if(direction == "inc", do: 1, else: -1)
     {:noreply, refresh(socket, socket.assigns.state, page)}
   end
+
+  def handle_event("details", %{"id" => id}, socket), do: {:noreply, assign(socket, detail: id)}
+  def handle_event("close", _, socket), do: {:noreply, assign(socket, detail: nil)}
 
   def handle_event("reload_page", _, socket), do: {:noreply, refresh(socket)}
 
@@ -47,7 +50,7 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
         _ -> "Job no longer available. Queue refreshed."
       end
 
-    {:noreply, socket |> assign(message: message) |> refresh()}
+    {:noreply, socket |> assign(message: message, detail: nil) |> refresh()}
   end
 
   def handle_info(:refresh, socket), do: {:noreply, refresh(socket)}
@@ -57,13 +60,22 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
   defp refresh(socket, state, page) do
     snapshot = DownloadQueue.snapshot(state, page)
 
-    progress =
-      for {job, _} <- snapshot.rows, state == "executing", into: %{} do
-        {job.id, Progress.get(job.id)}
+    progress = Map.new(snapshot.running, fn {job, _} -> {job.id, sample(Progress.get(job.id))} end)
+
+    speed =
+      for {_, %{status: :downloading, speed: rate}} <- progress, is_number(rate), reduce: 0 do
+        sum -> sum + round(rate)
       end
 
-    socket |> assign(state: state, progress: progress) |> assign(snapshot)
+    socket |> assign(state: state, progress: progress, speed: speed) |> assign(snapshot)
   end
+
+  defp sample(%{status: :downloading} = data) do
+    idle = System.monotonic_time(:second) - data.changed_at
+    if idle >= 120, do: Map.merge(data, %{status: :waiting, speed: nil, eta: nil, minutes: div(idle, 60)}), else: data
+  end
+
+  defp sample(data), do: data
 
   def stream_progress(assigns) do
     total = assigns.data.total
@@ -83,11 +95,12 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
       <progress
         :if={@percent}
         aria-label={"Stream progress for #{@title}"}
-        class="my-1 block h-2 w-full accent-secondary"
+        class={["my-1 block h-2 w-full", if(@data.status == :waiting, do: "accent-amber-400", else: "accent-teal-400")]}
         max="100"
         value={@percent}
       />
       <div class="flex justify-between gap-3 text-bodydark">
+        <span :if={@data.status == :waiting} class="text-amber-400">No new bytes for {@data.minutes} min</span>
         <span :if={@data.speed}><.readable_filesize byte_size={round(@data.speed)} />/s</span>
         <span :if={@data.eta}>ETA {eta(@data.eta)}</span>
       </div>
