@@ -64,7 +64,9 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   # If this is a quality upgrade, only check if the source is set to download media
   # or that the media item's download hasn't been prevented
   defp should_download_media?(media_item, should_force, true = _is_quality_upgrade) do
-    (media_item.source.download_media && !media_item.prevent_download) || should_force
+    source = media_item.source
+    excluded = source.skip_members_only && media_item.availability == "subscriber_only"
+    (source.download_media && !media_item.prevent_download && !excluded) || should_force
   end
 
   # If it's not a quality upgrade, additionally check if the media item is pending download
@@ -91,7 +93,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
 
   defp download_media_and_schedule_jobs(media_item, is_quality_upgrade, should_force) do
     overwrite_behaviour = if should_force || is_quality_upgrade, do: :force_overwrites, else: :no_force_overwrites
-    override_opts = [overwrite_behaviour: overwrite_behaviour]
+    override_opts = [overwrite_behaviour: overwrite_behaviour, force: should_force]
 
     case MediaDownloader.download_for_media_item(media_item, override_opts) do
       {:ok, downloaded_media_item} ->
@@ -104,6 +106,9 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
         :ok = FileSyncing.delete_outdated_files(media_item, updated_media_item)
         run_user_script(:media_downloaded, updated_media_item)
 
+        :ok
+
+      {:skipped, :members_only} ->
         :ok
 
       {:recovered, _media_item, _message} ->

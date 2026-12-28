@@ -25,6 +25,7 @@ defmodule Pinchflat.YtDlp.Media do
     :uploaded_at,
     :duration_seconds,
     :playlist_index,
+    :availability,
     :predicted_media_filepath
   ]
 
@@ -53,17 +54,20 @@ defmodule Pinchflat.YtDlp.Media do
   Determines if the media at the given URL is ready to be downloaded.
   Common examples of non-downloadable media are upcoming or in-progress live streams.
 
-  Returns {:ok, :downloadable | :ignorable} | {:error, any}
+  Returns {:ok, :downloadable | :ignorable | :members_only} | {:error, any}
   """
   def get_downloadable_status(url, addl_opts \\ []) do
     action = :get_downloadable_status
     command_opts = [:simulate, :skip_download]
 
-    case backend_runner().run(url, action, command_opts, "%(.{live_status})j", addl_opts) do
+    {skip_members_only, runner_opts} = Keyword.pop(addl_opts, :skip_members_only, false)
+
+    case backend_runner().run(url, action, command_opts, "%(.{live_status,availability})j", runner_opts) do
       {:ok, output} ->
-        output
-        |> Phoenix.json_library().decode!()
-        |> parse_downloadable_status()
+        case Phoenix.json_library().decode!(output) do
+          %{"availability" => "subscriber_only"} when skip_members_only -> {:ok, :members_only}
+          response -> parse_downloadable_status(response)
+        end
 
       err ->
         err
@@ -115,7 +119,7 @@ defmodule Pinchflat.YtDlp.Media do
         if something is a short via the URL again
   """
   def indexing_output_template do
-    "%(.{id,title,live_status,original_url,description,aspect_ratio,duration,upload_date,timestamp,playlist_index,filename})j"
+    "%(.{id,title,live_status,availability,original_url,description,aspect_ratio,duration,upload_date,timestamp,playlist_index,filename})j"
   end
 
   @doc """
@@ -128,6 +132,7 @@ defmodule Pinchflat.YtDlp.Media do
     %Media{
       media_id: response["id"],
       title: response["title"],
+      availability: response["availability"],
       description: response["description"],
       original_url: response["original_url"],
       livestream: !!response["live_status"] && response["live_status"] != "not_live",

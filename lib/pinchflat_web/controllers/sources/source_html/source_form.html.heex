@@ -87,6 +87,13 @@
     />
 
     <.input
+      field={f[:skip_members_only]}
+      type="toggle"
+      label="Skip Members-Only Videos"
+      help="Keep members-only videos under Other and skip automatic downloads. Existing files are kept. Force Download overrides this setting."
+    />
+
+    <.input
       field={f[:cookie_behaviour]}
       options={friendly_cookie_behaviours()}
       type="select"

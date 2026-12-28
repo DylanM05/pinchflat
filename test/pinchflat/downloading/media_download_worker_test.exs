@@ -64,6 +64,41 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
   end
 
   describe "perform/1" do
+    test "a members-only precheck or denial skips future automatic attempts", %{media_item: item} do
+      item.source |> change(skip_members_only: true, cookie_behaviour: :when_needed) |> Repo.update!()
+      message = "This video is available to this channel's members on level: LTT Members Plus"
+
+      for result <- [{:ok, ~s({"availability":"subscriber_only"})}, {:error, message, 1}] do
+        {:ok, _} = Media.update_media_item(Repo.reload!(item), %{availability: nil})
+
+        expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, template, _ ->
+          assert template =~ "availability"
+          result
+        end)
+
+        assert :ok = perform_job(MediaDownloadWorker, %{id: item.id})
+        assert %{availability: "subscriber_only", last_error: nil, media_filepath: nil} = Repo.reload!(item)
+        refute Media.pending_download?(item)
+      end
+
+      stub(YtDlpRunnerMock, :run, fn _, _, _, _, _ -> flunk("unexpected download") end)
+      assert :ok = perform_job(MediaDownloadWorker, %{id: item.id, quality_upgrade?: true})
+    end
+
+    test "force download overrides the source filter", %{media_item: item} do
+      item.source |> change(skip_members_only: true) |> Repo.update!()
+      {:ok, _} = Media.update_media_item(item, %{availability: "subscriber_only"})
+
+      expect(YtDlpRunnerMock, :run, 3, fn
+        _, :get_downloadable_status, _, _, _ -> {:ok, ~s({"availability":"subscriber_only"})}
+        _, :download, _, _, _ -> {:ok, render_metadata(:media_metadata)}
+        _, :download_thumbnail, _, _, _ -> {:ok, ""}
+      end)
+
+      assert :ok = perform_job(MediaDownloadWorker, %{id: item.id, force: true})
+      assert Repo.reload!(item).media_filepath
+    end
+
     setup do
       stub(YtDlpRunnerMock, :run, fn
         _url, :get_downloadable_status, _opts, _ot, _addl -> {:ok, "{}"}

@@ -31,7 +31,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   is set to not download media. However, I'm not enforcing that here since I need this for testing.
   This may change in the future but I'm not stressed.
 
-  Returns {:ok, %MediaItem{}} | {:error, atom(), String.t()} | {:recovered, %MediaItem{}, String.t()}
+  Returns {:ok, %MediaItem{}} | {:skipped, :members_only} | {:error, atom(), String.t()} | {:recovered, %MediaItem{}, String.t()}
   """
   def download_for_media_item(%MediaItem{} = media_item, override_opts \\ []) do
     case attempt_download_and_update_for_media_item(media_item, override_opts) do
@@ -39,8 +39,14 @@ defmodule Pinchflat.Downloading.MediaDownloader do
         # Returns {:ok, %MediaItem{}}
         Media.update_media_item(media_item, %{last_error: nil})
 
+      {:skipped, :members_only} = skipped ->
+        {:ok, _} = Media.update_media_item(media_item, %{availability: "subscriber_only", last_error: nil})
+        skipped
+
       {:error, error_atom, message} ->
-        Media.update_media_item(media_item, %{last_error: StringUtils.wrap_string(message)})
+        text = StringUtils.wrap_string(message)
+        attrs = if DownloadError.members_only?(text), do: %{availability: "subscriber_only"}, else: %{}
+        Media.update_media_item(media_item, Map.put(attrs, :last_error, text))
 
         {:error, error_atom, message}
 
@@ -79,6 +85,9 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     media_with_preloads = Repo.preload(media_item, [:metadata, source: :media_profile])
 
     case download_with_options(media_item.original_url, media_with_preloads, output_filepath, override_opts) do
+      {:ok, :members_only} ->
+        {:skipped, :members_only}
+
       {:ok, parsed_json} ->
         update_media_item_from_parsed_json(media_with_preloads, parsed_json)
 
@@ -159,17 +168,21 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   defp download_with_options(url, item_with_preloads, output_filepath, override_opts) do
     {:ok, options} = DownloadOptionBuilder.build(item_with_preloads, override_opts)
     force_use_cookies = Keyword.get(override_opts, :force_use_cookies, false)
-    source_uses_cookies = Sources.use_cookies?(item_with_preloads.source, :downloading)
+    source = item_with_preloads.source
+    source = if override_opts[:force], do: %{source | skip_members_only: false}, else: source
+    source_uses_cookies = Sources.use_cookies?(source, :downloading)
     should_use_cookies = force_use_cookies || source_uses_cookies
 
     # YouTube can ask for verification at either step. Retry just the
     # failed step, carrying authenticated precheck success into the download.
-    check = fn cookies -> YtDlpMedia.get_downloadable_status(url, use_cookies: cookies) end
+    check = fn cookies ->
+      YtDlpMedia.get_downloadable_status(url, use_cookies: cookies, skip_members_only: source.skip_members_only)
+    end
 
-    case with_cookie_retry(item_with_preloads.source, should_use_cookies, check) do
+    case with_cookie_retry(source, should_use_cookies, check) do
       {{:ok, :downloadable}, use_cookies} ->
         {result, _} =
-          with_cookie_retry(item_with_preloads.source, use_cookies, fn cookies ->
+          with_cookie_retry(source, use_cookies, fn cookies ->
             YtDlpMedia.download(url, options, output_filepath: output_filepath, use_cookies: cookies)
           end)
 
@@ -185,12 +198,18 @@ defmodule Pinchflat.Downloading.MediaDownloader do
 
   defp with_cookie_retry(source, use_cookies, run) do
     case run.(use_cookies) do
-      {:error, message, _} = error when not use_cookies ->
-        if Sources.use_cookies?(source, :error_recovery) && DownloadError.cookie_retry?(to_string(message)) &&
-             Cookies.status() == :present do
-          {run.(true), true}
-        else
-          {error, false}
+      {:error, message, _} = error ->
+        cond do
+          source.skip_members_only && DownloadError.members_only?(to_string(message)) ->
+            {{:ok, :members_only}, use_cookies}
+
+          !use_cookies && Sources.use_cookies?(source, :error_recovery) &&
+            DownloadError.cookie_retry?(to_string(message)) &&
+              Cookies.status() == :present ->
+            with_cookie_retry(source, true, run)
+
+          true ->
+            {error, use_cookies}
         end
 
       result ->

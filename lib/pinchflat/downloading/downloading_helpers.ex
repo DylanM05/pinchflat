@@ -93,6 +93,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
         [m, s, mp],
         ^MediaQuery.for_source(source) and
           ^MediaQuery.downloaded() and
+          ^MediaQuery.allowed_by_membership_filter() and
           not (^MediaQuery.download_prevented())
       )
     )
