@@ -14,7 +14,8 @@ defmodule PinchflatWeb.Sources.SourceController do
   alias Pinchflat.Metadata.SourceMetadataStorageWorker
 
   def index(conn, _params) do
-    render(conn, :index)
+    profiles = from p in MediaProfile, where: is_nil(p.marked_for_deletion_at), order_by: p.name, select: {p.name, p.id}
+    render(conn, :index, profiles: Repo.all(profiles))
   end
 
   def new(conn, params) do

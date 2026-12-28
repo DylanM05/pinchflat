@@ -37,7 +37,11 @@ defmodule PinchflatWeb.SourceControllerTest do
     # Most of the tests are in `index_table_list_test.exs`
     test "returns 200", %{conn: conn} do
       conn = get(conn, ~p"/sources")
-      assert html_response(conn, 200) =~ "Sources"
+      html = html_response(conn, 200)
+      assert html =~ "Sources"
+      assert html =~ ~s(id="quick-add")
+      assert html =~ ~s(name="source[initial_index_limit]")
+      assert html =~ ~s(href="/sources/new")
     end
   end
 
