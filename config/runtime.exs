@@ -35,7 +35,14 @@ system_arch =
     true -> "unknown"
   end
 
+database_timeout =
+  case Integer.parse(System.get_env("DATABASE_TIMEOUT_MS", "15000")) do
+    {ms, ""} when ms > 0 and ms <= 4_294_967_295 -> ms
+    _ -> raise ArgumentError, "DATABASE_TIMEOUT_MS must be an integer between 1 and 4294967295"
+  end
+
 config :pinchflat, Pinchflat.Repo,
+  timeout: database_timeout,
   load_extensions: [
     Path.join([:code.priv_dir(:pinchflat), "repo", "extensions", "sqlean-linux-#{system_arch}", "sqlean"])
   ]
@@ -72,6 +79,12 @@ config :pinchflat, Oban,
 if config_env() == :prod do
   # Various paths. These ones shouldn't be tweaked if running in Docker
   media_path = System.get_env("MEDIA_PATH", "/downloads")
+  temp_download_path = System.get_env("TEMP_DOWNLOAD_PATH")
+
+  if temp_download_path not in [nil, ""] and Path.type(temp_download_path) != :absolute do
+    raise ArgumentError, "TEMP_DOWNLOAD_PATH must be an absolute path"
+  end
+
   config_path = System.get_env("CONFIG_PATH", "/config")
   db_path = System.get_env("DATABASE_PATH", Path.join([config_path, "db", "pinchflat.db"]))
   log_path = System.get_env("LOG_PATH", Path.join([config_path, "logs", "pinchflat.log"]))
@@ -84,6 +97,13 @@ if config_env() == :prod do
   expose_feed_endpoints = String.length(System.get_env("EXPOSE_FEED_ENDPOINTS", "")) > 0
   # For testing alternate journal modes (see issue #137)
   journal_mode = String.to_existing_atom(System.get_env("JOURNAL_MODE", "wal"))
+
+  pool_size =
+    case System.get_env("DATABASE_POOL_SIZE", "5") do
+      size when size in ~w(1 2 3 4 5) -> String.to_integer(size)
+      _ -> raise ArgumentError, "DATABASE_POOL_SIZE must be between 1 and 5"
+    end
+
   # For running PF in a subdirectory via a reverse proxy
   base_route_path = System.get_env("BASE_ROUTE_PATH", "/")
   enable_ipv6 = String.length(System.get_env("ENABLE_IPV6", "")) > 0
@@ -95,6 +115,7 @@ if config_env() == :prod do
     yt_dlp_executable: System.find_executable("yt-dlp"),
     apprise_executable: System.find_executable("apprise"),
     media_directory: media_path,
+    temp_download_directory: if(temp_download_path != "", do: temp_download_path),
     metadata_directory: metadata_path,
     extras_directory: extras_path,
     tmpfile_directory: tmpfile_path,
@@ -109,6 +130,7 @@ if config_env() == :prod do
 
   config :pinchflat, Pinchflat.Repo,
     database: db_path,
+    pool_size: pool_size,
     journal_mode: journal_mode
 
   config :pinchflat, Pinchflat.PromEx, disabled: !enable_prometheus
