@@ -3,10 +3,12 @@ name: Perform linting and run tests
 on:
   push:
     branches:
-      - master
+      - main
   pull_request:
     branches:
-      - master
+      - main
+      - maintenance/baseline
+  workflow_call:
   workflow_dispatch:
 
 jobs:
