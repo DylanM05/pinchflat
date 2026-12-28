@@ -299,6 +299,70 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
   end
 
   describe "download_for_media_item/3 when testing cookie retries" do
+    setup do
+      path = Pinchflat.YtDlp.Cookies.path()
+      File.write!(path, ".youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tfixture\n")
+      on_exit(fn -> File.rm(path) end)
+      %{cookie_file: path}
+    end
+
+    test "does not repeat anonymous requests without cookie entries", %{cookie_file: path} do
+      source = source_fixture(%{cookie_behaviour: :when_needed})
+      media = media_item_fixture(source_id: source.id)
+      message = "WARNING: No title found\nERROR: [youtube] abc: Sign in to confirm you're not a bot"
+
+      for contents <- ["  \n", "# Netscape HTTP Cookie File\n", nil] do
+        if contents, do: File.write!(path, contents), else: File.rm!(path)
+
+        expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, _, [use_cookies: false] ->
+          {:error, message, 1}
+        end)
+
+        assert {:error, :download_failed, ^message} = MediaDownloader.download_for_media_item(media)
+        assert Repo.reload!(media).last_error == message
+      end
+    end
+
+    test "retries only the download if verification follows a successful precheck" do
+      source = source_fixture(%{cookie_behaviour: :when_needed})
+      media = media_item_fixture(source_id: source.id, last_error: "previous error")
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, _, [use_cookies: false] -> {:ok, "{}"} end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, _, _, opts ->
+        refute opts[:use_cookies]
+        {:error, "Sign in to confirm you’re not a bot", 1}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, _, _, opts ->
+        assert opts[:use_cookies]
+        {:ok, render_metadata(:media_metadata)}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, _ -> {:ok, ""} end)
+
+      assert {:ok, %{last_error: nil}} = MediaDownloader.download_for_media_item(media)
+    end
+
+    test "stops if verification persists after the authenticated precheck" do
+      source = source_fixture(%{cookie_behaviour: :when_needed})
+      media = media_item_fixture(source_id: source.id)
+      message = "Sign in to confirm you're not a bot"
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, _, [use_cookies: false] ->
+        {:error, message, 1}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, _, [use_cookies: true] -> {:ok, "{}"} end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, _, _, opts ->
+        assert opts[:use_cookies]
+        {:error, message, 1}
+      end)
+
+      assert {:error, :download_failed, ^message} = MediaDownloader.download_for_media_item(media)
+    end
+
     test "retries with cookies if we think it would help and the source allows" do
       expect(YtDlpRunnerMock, :run, 4, fn
         _url, :get_downloadable_status, _opts, _ot, [use_cookies: false] ->

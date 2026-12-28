@@ -15,6 +15,16 @@ defmodule PinchflatWeb.Sources.MediaItemTableLiveTest do
   end
 
   describe "initial rendering" do
+    test "links to verification help without crowding the tooltip with warnings", %{conn: conn, source: source} do
+      message = "WARNING: No title found\nERROR: [youtube] abc: Sign in to confirm you’re not a bot"
+      item = media_item_fixture(source_id: source.id, media_filepath: nil, last_error: message)
+      {:ok, view, html} = live_isolated(conn, MediaItemTableLive, session: create_session(source))
+
+      assert html =~ "YouTube requires verification"
+      refute html =~ "No title found"
+      assert has_element?(view, "a[aria-label^='Download error'][href='/sources/#{source.id}/media/#{item.id}']")
+    end
+
     test "shows message when no records", %{conn: conn, source: source} do
       {:ok, _view, html} = live_isolated(conn, MediaItemTableLive, session: create_session(source))
 

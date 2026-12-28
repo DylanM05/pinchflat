@@ -3,6 +3,7 @@ defmodule PinchflatWeb.CustomComponents.TextComponents do
   use Phoenix.Component
 
   alias Pinchflat.Utils.NumberUtils
+  alias Pinchflat.YtDlp.DownloadError
   alias PinchflatWeb.CoreComponents
 
   @doc """
@@ -164,6 +165,32 @@ defmodule PinchflatWeb.CustomComponents.TextComponents do
 
     ~H"""
     <.localized_number number={@num} /> {@suffix}
+    """
+  end
+
+  attr :message, :string, required: true
+  attr :href, :string, required: true
+
+  def download_error_link(assigns) do
+    summary =
+      if DownloadError.verification?(assigns.message) do
+        "YouTube requires verification. Open this video for help."
+      else
+        assigns.message
+        |> String.split("ERROR:", parts: 2)
+        |> List.last()
+        |> String.trim()
+        |> String.slice(0, 120)
+      end
+
+    assigns = assign(assigns, :summary, summary)
+
+    ~H"""
+    <.tooltip tooltip={@summary} position="bottom-right" tooltip_class="w-64 break-words">
+      <.link href={@href} aria-label={"Download error. " <> @summary} class="flex">
+        <CoreComponents.icon name="hero-exclamation-circle-solid" class="text-red-500" />
+      </.link>
+    </.tooltip>
     """
   end
 

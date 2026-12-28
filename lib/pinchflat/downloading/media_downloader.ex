@@ -10,6 +10,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   alias Pinchflat.Repo
   alias Pinchflat.Media
   alias Pinchflat.Sources
+  alias Pinchflat.YtDlp.Cookies
+  alias Pinchflat.YtDlp.DownloadError
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Utils.StringUtils
   alias Pinchflat.Metadata.NfoBuilder
@@ -52,7 +54,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   # Looks complicated, but here's the key points:
   # - download_with_options runs a pre-check to see if the media item is suitable for download.
   # - If the media item fails the precheck, it returns {:error, :unsuitable_for_download, message}
-  #   - However, if the precheck fails in a way that we think can be fixed by using cookies, we retry with cookies
+  #   - However, if the precheck or download fails in a way that we think can be fixed by using cookies, we retry with cookies
   #     and return the result of that
   # - If the precheck passes but the download fails, it normally returns {:error, :download_failed, message}
   #   - However, there are some errors we can recover from (eg: failure to communicate with SponsorBlock).
@@ -160,57 +162,43 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     source_uses_cookies = Sources.use_cookies?(item_with_preloads.source, :downloading)
     should_use_cookies = force_use_cookies || source_uses_cookies
 
-    runner_opts = [output_filepath: output_filepath, use_cookies: should_use_cookies]
+    # YouTube can ask for verification at either step. Retry just the
+    # failed step, carrying authenticated precheck success into the download.
+    check = fn cookies -> YtDlpMedia.get_downloadable_status(url, use_cookies: cookies) end
 
-    case {YtDlpMedia.get_downloadable_status(url, use_cookies: should_use_cookies), should_use_cookies} do
-      {{:ok, :downloadable}, _} ->
-        YtDlpMedia.download(url, options, runner_opts)
+    case with_cookie_retry(item_with_preloads.source, should_use_cookies, check) do
+      {{:ok, :downloadable}, use_cookies} ->
+        {result, _} =
+          with_cookie_retry(item_with_preloads.source, use_cookies, fn cookies ->
+            YtDlpMedia.download(url, options, output_filepath: output_filepath, use_cookies: cookies)
+          end)
+
+        result
 
       {{:ok, :ignorable}, _} ->
         {:error, :unsuitable_for_download}
-
-      {{:error, _message, _exit_code} = err, false} ->
-        # If there was an error and we don't have cookies, this method will retry with cookies
-        # if doing so would help AND the source allows. Otherwise, it will return the error as-is
-        maybe_retry_with_cookies(url, item_with_preloads, output_filepath, override_opts, err)
-
-      # This gets hit if cookies are enabled which, importantly, also covers the case where we
-      # retry a download with cookies and it fails again
-      {{:error, message, exit_code}, true} ->
-        {:error, message, exit_code}
 
       {err, _} ->
         err
     end
   end
 
-  defp maybe_retry_with_cookies(url, item_with_preloads, output_filepath, override_opts, err) do
-    {:error, message, _} = err
-    source = item_with_preloads.source
-    message_contains_cookie_error = String.contains?(to_string(message), recoverable_cookie_errors())
+  defp with_cookie_retry(source, use_cookies, run) do
+    case run.(use_cookies) do
+      {:error, message, _} = error when not use_cookies ->
+        if Sources.use_cookies?(source, :error_recovery) && DownloadError.cookie_retry?(to_string(message)) &&
+             Cookies.status() == :present do
+          {run.(true), true}
+        else
+          {error, false}
+        end
 
-    if Sources.use_cookies?(source, :error_recovery) && message_contains_cookie_error do
-      download_with_options(
-        url,
-        item_with_preloads,
-        output_filepath,
-        Keyword.put(override_opts, :force_use_cookies, true)
-      )
-    else
-      err
+      result ->
+        {result, use_cookies}
     end
   end
 
   defp recoverable_errors do
-    [
-      "Unable to communicate with SponsorBlock"
-    ]
-  end
-
-  defp recoverable_cookie_errors do
-    [
-      "Sign in to confirm",
-      "This video is available to this channel's members"
-    ]
+    ["Unable to communicate with SponsorBlock"]
   end
 end

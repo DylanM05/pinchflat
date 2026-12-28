@@ -8,6 +8,7 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   alias Pinchflat.Settings
   alias Pinchflat.Utils.CliUtils
   alias Pinchflat.Utils.NumberUtils
+  alias Pinchflat.YtDlp.Cookies
   alias Pinchflat.YtDlp.YtDlpCommandRunner
   alias Pinchflat.Utils.FilesystemUtils, as: FSUtils
 
@@ -112,25 +113,11 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   end
 
   defp cookie_file_options(addl_opts) do
-    case Keyword.get(addl_opts, :use_cookies) do
-      true -> add_cookie_file()
-      _ -> []
+    if Keyword.get(addl_opts, :use_cookies) && Cookies.status() == :present do
+      [cookies: Cookies.path()]
+    else
+      []
     end
-  end
-
-  defp add_cookie_file do
-    base_dir = Application.get_env(:pinchflat, :extras_directory)
-    filename_options_map = %{cookies: "cookies.txt"}
-
-    Enum.reduce(filename_options_map, [], fn {opt_name, filename}, acc ->
-      filepath = Path.join(base_dir, filename)
-
-      if FSUtils.exists_and_nonempty?(filepath) do
-        [{opt_name, filepath} | acc]
-      else
-        acc
-      end
-    end)
   end
 
   defp rate_limit_options(addl_opts) do

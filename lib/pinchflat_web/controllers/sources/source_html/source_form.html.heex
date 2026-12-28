@@ -91,8 +91,12 @@
       options={friendly_cookie_behaviours()}
       type="select"
       label="Cookie Behaviour"
-      help="Uses your YouTube cookies for this source (if configured). 'When Needed' tries to minimize cookie usage except for certain indexing and downloading tasks. See docs"
+      help="When Needed uses cookies for indexing and for retrying downloads that require sign-in. All Operations also uses them on the first download attempt."
     />
+    <% cookie_status = Pinchflat.YtDlp.Cookies.status() %>
+    <p :if={cookie_status != :present} class="text-sm text-bodydark break-words">
+      {Pinchflat.YtDlp.Cookies.path()} is {cookie_status}. Cookie settings take effect once a readable export is available.
+    </p>
 
     <section x-show="advancedMode">
       <.input

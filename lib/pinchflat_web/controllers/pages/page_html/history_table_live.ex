@@ -30,14 +30,11 @@ defmodule Pinchflat.Pages.HistoryTableLive do
         <.table rows={@records} table_class="text-white">
           <:col :let={media_item} label="Title" class="max-w-xs">
             <section class="flex items-center space-x-1">
-              <.tooltip
+              <.download_error_link
                 :if={media_item.last_error}
-                tooltip={media_item.last_error}
-                position="bottom-right"
-                tooltip_class="w-64"
-              >
-                <.icon name="hero-exclamation-circle-solid" class="text-red-500" />
-              </.tooltip>
+                message={media_item.last_error}
+                href={~p"/sources/#{media_item.source_id}/media/#{media_item.id}"}
+              />
               <span class="truncate">
                 <.subtle_link href={~p"/sources/#{media_item.source_id}/media/#{media_item.id}"}>
                   {media_item.title}

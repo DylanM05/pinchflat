@@ -9,6 +9,34 @@ defmodule PinchflatWeb.MediaItemControllerTest do
   describe "show media" do
     setup [:create_media_item]
 
+    test "explains saved verification failures using current settings without exposing cookie data", %{conn: conn} do
+      message = "WARNING: No title found\nERROR: [youtube] abc: Sign in to confirm you're not a bot"
+      item = media_item_fixture(last_error: message)
+      path = Pinchflat.YtDlp.Cookies.path()
+      on_exit(fn -> File.rm(path) end)
+      File.write!(path, "")
+
+      html = conn |> get(~p"/sources/#{item.source_id}/media/#{item}") |> html_response(200)
+      assert html =~ "YouTube requires verification"
+      assert html =~ "Choose When Needed"
+      assert html =~ "is empty"
+      assert html =~ "yt-dlp details"
+      assert html =~ "No title found"
+      assert html =~ "/sources/#{item.source_id}/edit#source_cookie_behaviour"
+
+      File.write!(path, "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tprivate-fixture")
+      html = conn |> get(~p"/sources/#{item.source_id}/media/#{item}") |> html_response(200)
+      assert html =~ "contains data"
+      refute html =~ "private-fixture"
+    end
+
+    test "keeps other errors distinct from YouTube verification", %{conn: conn} do
+      item = media_item_fixture(last_error: "Sign in to confirm your age")
+      html = conn |> get(~p"/sources/#{item.source_id}/media/#{item}") |> html_response(200)
+      assert html =~ "Sign in to confirm your age"
+      refute html =~ "YouTube requires verification"
+    end
+
     test "renders the page", %{conn: conn, media_item: media_item} do
       conn = get(conn, ~p"/sources/#{media_item.source_id}/media/#{media_item}")
 

@@ -26,11 +26,22 @@
       <:tab title="Media" id="media">
         <div class="flex flex-col gap-10 text-white">
           <section :if={@media_item.last_error} class="mt-6">
+            <% verification = DownloadError.verification?(@media_item.last_error) %>
             <div class="flex items-center gap-1 mb-2">
               <.icon name="hero-exclamation-circle-solid" class="text-red-500" />
-              <h3 class="font-bold text-xl">Last Error</h3>
+              <h3 class="font-bold text-xl">
+                {if verification, do: "YouTube requires verification", else: "Last Error"}
+              </h3>
             </div>
-            <span>{@media_item.last_error}</span>
+            <%= if verification do %>
+              <.verification_help source={@media_item.source} />
+              <details class="mt-3 text-sm text-bodydark">
+                <summary class="cursor-pointer">yt-dlp details</summary>
+                <pre class="mt-2 whitespace-pre-wrap break-words">{@media_item.last_error}</pre>
+              </details>
+            <% else %>
+              <p class="whitespace-pre-wrap break-words">{@media_item.last_error}</p>
+            <% end %>
           </section>
 
           <%= if media_file_exists?(@media_item) do %>
