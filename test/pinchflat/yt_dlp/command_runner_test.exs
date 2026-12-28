@@ -18,10 +18,13 @@ defmodule Pinchflat.YtDlp.CommandRunnerTest do
       assert {:ok, %File.Stream{} = lines} = Runner.run(@media_url, :foo, [], "%(id)s", stream_output: true)
       assert [line] = Enum.to_list(lines)
       assert line =~ @media_url
+      File.rm!(lines.path)
     end
 
-    test "returns the output and status when the command succeeds" do
-      assert {:ok, _output} = Runner.run(@media_url, :foo, [], "")
+    test "removes temporary output after reading it" do
+      assert {:ok, output} = Runner.run(@media_url, :foo, [], "%(id)s")
+      assert [_, path] = Regex.run(~r/--print-to-file \S+ (\S+)/, output)
+      refute File.exists?(path)
     end
 
     test "considers a 101 exit code as being successful" do
@@ -43,15 +46,21 @@ defmodule Pinchflat.YtDlp.CommandRunnerTest do
     end
 
     test "returns the output and status when the command fails" do
+      pattern = Path.join(Application.fetch_env!(:pinchflat, :tmpfile_directory), "**/*.json")
+      before = Path.wildcard(pattern)
+
       wrap_executable("/bin/false", fn ->
         assert {:error, "", 1} = Runner.run(@media_url, :foo, [], "")
       end)
+
+      assert Path.wildcard(pattern) == before
     end
 
     test "optionally lets you specify an output_filepath" do
       assert {:ok, output} = Runner.run(@media_url, :foo, [], "%(id)s", output_filepath: "/tmp/yt-dlp-output.json")
 
       assert String.contains?(output, "--print-to-file %(id)s /tmp/yt-dlp-output.json")
+      assert File.read!("/tmp/yt-dlp-output.json") == output
     end
   end
 
