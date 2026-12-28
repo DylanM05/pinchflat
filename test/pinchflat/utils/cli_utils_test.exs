@@ -43,7 +43,8 @@ defmodule Pinchflat.Utils.CliUtilsTest do
   defp running?(pid) do
     case File.read("/proc/#{pid}/status") do
       {:ok, status} -> not String.contains?(status, "State:\tZ")
-      {:error, :enoent} -> false
+      # A process may disappear between opening and reading its status.
+      {:error, reason} when reason in [:enoent, :esrch] -> false
     end
   end
 
