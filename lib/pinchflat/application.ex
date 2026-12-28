@@ -20,6 +20,7 @@ defmodule Pinchflat.Application do
       Pinchflat.Repo,
       # Must be before startup tasks
       Pinchflat.Boot.PreJobStartupTasks,
+      {Registry, keys: :unique, name: Pinchflat.Downloading.Progress},
       {Oban, Application.fetch_env!(:pinchflat, Oban)},
       Pinchflat.Boot.PostJobStartupTasks,
       {DNSCluster, query: Application.get_env(:pinchflat, :dns_cluster_query) || :ignore},

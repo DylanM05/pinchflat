@@ -6,6 +6,7 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
 
   alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Downloading.MediaDownloadWorker
+  alias Pinchflat.Downloading.Progress
   alias Pinchflat.Downloading.RetryBlockedWorker
   alias Pinchflat.Pages.DownloadQueueLive
   alias Pinchflat.Pages.HistoryTableLive
@@ -46,6 +47,35 @@ defmodule Pinchflat.Pages.DownloadQueueLiveTest do
     assert render_click(view, "filter", %{"state" => "scheduled"}) =~ "Waiting"
     view |> element("button[phx-click=retry]") |> render_click()
     assert Repo.reload!(job).state == "available"
+  end
+
+  test "refreshes stream progress even while the running job is unchanged", %{conn: conn} do
+    job = enqueue("Test video")
+    job |> Ecto.Changeset.change(state: "executing", attempted_at: DateTime.utc_now()) |> Repo.update!()
+    {:ok, view, html} = live_isolated(conn, DownloadQueueLive)
+    refute html =~ "Stream progress"
+    assert render_click(view, "filter", %{"state" => "executing"}) =~ "Preparing"
+
+    Progress.track(job.id, fn ->
+      data = %{status: :downloading, downloaded: 1024, total: 4096, speed: 512.5, eta: 65}
+      Progress.update(data)
+      html = render_click(view, "reload_page")
+      assert has_element?(view, "progress[aria-label='Stream progress for Test video'][value='25']")
+      assert html =~ "25%"
+      assert html =~ "513"
+      assert has_element?(view, "td span", "/s")
+      assert html =~ "ETA 1m 5s"
+
+      Progress.update(%{data | total: nil, eta: nil, speed: nil})
+      html = render_click(view, "reload_page")
+      assert html =~ "downloaded"
+      refute html =~ "ETA"
+      refute has_element?(view, "progress")
+
+      Progress.update(%{data | status: :finished})
+      assert render_click(view, "reload_page") =~ "Processing stream"
+      refute has_element?(view, "progress")
+    end)
   end
 
   test "does not change unrelated workers or completed jobs" do
