@@ -39,8 +39,7 @@ defmodule PinchflatWeb.SourceControllerTest do
       conn = get(conn, ~p"/sources")
       html = html_response(conn, 200)
       assert html =~ "Sources"
-      assert html =~ ~s(id="quick-add")
-      assert html =~ ~s(name="source[initial_index_limit]")
+      refute html =~ ~s(id="quick-add")
       assert html =~ ~s(href="/sources/new")
     end
   end
