@@ -14,6 +14,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   alias Pinchflat.Repo
   alias Pinchflat.Media
   alias Pinchflat.Media.FileSyncing
+  alias Pinchflat.Downloading.Progress
   alias Pinchflat.Downloading.MediaDownloader
   alias Pinchflat.YtDlp.DownloadError
 
@@ -45,14 +46,16 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   Returns :ok | {:error, any, ...any}
   """
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"id" => media_item_id} = args}) do
+  def perform(%Oban.Job{id: job_id, args: %{"id" => media_item_id} = args}) do
     should_force = Map.get(args, "force", false)
     is_quality_upgrade = Map.get(args, "quality_upgrade?", false)
 
     media_item = fetch_and_run_prevent_download_user_script(media_item_id)
 
     if should_download_media?(media_item, should_force, is_quality_upgrade) do
-      download_media_and_schedule_jobs(media_item, is_quality_upgrade, should_force)
+      Progress.track(job_id, fn ->
+        download_media_and_schedule_jobs(media_item, is_quality_upgrade, should_force)
+      end)
     else
       :ok
     end

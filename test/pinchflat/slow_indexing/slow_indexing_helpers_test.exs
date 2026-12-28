@@ -499,6 +499,26 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
   end
 
   describe "index_and_enqueue_download_for_media_items when testing the download archive" do
+    test "limits only the first successful index" do
+      source = source_fixture(initial_index_limit: 3)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes_for_collection, opts, _, _ ->
+        assert {:playlist_end, 3} in opts
+        assert {:max_downloads, 3} in opts
+        {:ok, ""}
+      end)
+
+      SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes_for_collection, opts, _, _ ->
+        refute Keyword.has_key?(opts, :playlist_end)
+        refute Keyword.has_key?(opts, :max_downloads)
+        {:ok, ""}
+      end)
+
+      SlowIndexingHelpers.index_and_enqueue_download_for_media_items(Repo.reload!(source))
+    end
+
     test "a download archive is used if the source is a channel that has been indexed before" do
       source = source_fixture(%{collection_type: :channel, last_indexed_at: now()})
 
@@ -531,6 +551,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
       expect(YtDlpRunnerMock, :run, fn _url, :get_media_attributes_for_collection, opts, _ot, _addl_opts ->
         refute :break_on_existing in opts
         refute Keyword.has_key?(opts, :download_archive)
+        refute Keyword.has_key?(opts, :playlist_end)
 
         {:ok, source_attributes_return_fixture()}
       end)

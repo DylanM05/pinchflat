@@ -135,7 +135,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
 
       command_opts =
         [output: DownloadOptionBuilder.build_output_path_for(source)] ++
-          DownloadOptionBuilder.build_quality_options_for(source) ++ archive_opts
+          DownloadOptionBuilder.build_quality_options_for(source) ++ archive_opts ++ initial_limit(source)
 
       runner_opts = [stream_to: path, use_cookies: Sources.use_cookies?(source, :indexing)]
       MediaCollection.get_media_attributes_for_collection(source.original_url, command_opts, runner_opts)
@@ -144,6 +144,12 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
       if archive = archive_opts[:download_archive], do: File.rm(archive)
     end
   end
+
+  defp initial_limit(%Source{last_indexed_at: nil, initial_index_limit: limit}) when is_integer(limit) do
+    [playlist_end: limit, max_downloads: limit]
+  end
+
+  defp initial_limit(_source), do: []
 
   defp setup_file_follower_watcher(pid, filepath, source) do
     FileFollowerServer.watch_file(pid, filepath, fn line ->

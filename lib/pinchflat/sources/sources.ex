@@ -328,7 +328,9 @@ defmodule Pinchflat.Sources do
       %{__meta__: %{state: :built}} ->
         SlowIndexingHelpers.kickoff_indexing_task(source)
 
-        if Ecto.Changeset.get_field(changeset, :fast_index) do
+        # A limited first pass schedules RSS on completion. Starting both now
+        # would let the feed import more than the requested number of videos.
+        if source.fast_index && is_nil(source.initial_index_limit) do
           FastIndexingHelpers.kickoff_indexing_task(source)
         end
 
