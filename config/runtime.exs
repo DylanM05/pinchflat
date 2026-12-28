@@ -79,6 +79,12 @@ config :pinchflat, Oban,
 if config_env() == :prod do
   # Various paths. These ones shouldn't be tweaked if running in Docker
   media_path = System.get_env("MEDIA_PATH", "/downloads")
+  temp_download_path = System.get_env("TEMP_DOWNLOAD_PATH")
+
+  if temp_download_path not in [nil, ""] and Path.type(temp_download_path) != :absolute do
+    raise ArgumentError, "TEMP_DOWNLOAD_PATH must be an absolute path"
+  end
+
   config_path = System.get_env("CONFIG_PATH", "/config")
   db_path = System.get_env("DATABASE_PATH", Path.join([config_path, "db", "pinchflat.db"]))
   log_path = System.get_env("LOG_PATH", Path.join([config_path, "logs", "pinchflat.log"]))
@@ -109,6 +115,7 @@ if config_env() == :prod do
     yt_dlp_executable: System.find_executable("yt-dlp"),
     apprise_executable: System.find_executable("apprise"),
     media_directory: media_path,
+    temp_download_directory: if(temp_download_path != "", do: temp_download_path),
     metadata_directory: metadata_path,
     extras_directory: extras_path,
     tmpfile_directory: tmpfile_path,

@@ -228,6 +228,7 @@ If there are free pages, the command saves a verified `.bak` next to the databas
 | `LOG_LEVEL`                 | No        | `debug`                   | Can be set to `info` but `debug` is strongly recommended                                                                                  |
 | `DATABASE_TIMEOUT_MS`       | No        | `15000`                   | Default database operation timeout in milliseconds. Increase for slow storage. SQLite's lock wait is separate.                            |
 | `UMASK`                     | No        | `022`                     | Unraid users may want to set this to `000`                                                                                                |
+| `TEMP_DOWNLOAD_PATH`        | No        |                           | Absolute path to a writable local directory for downloads and processing. Mount it separately from `/downloads`.                          |
 | `BASIC_AUTH_USERNAME`       | No        |                           | See [authentication docs](https://github.com/kieraneglin/pinchflat/wiki/Username-and-Password)                                            |
 | `BASIC_AUTH_PASSWORD`       | No        |                           | See [authentication docs](https://github.com/kieraneglin/pinchflat/wiki/Username-and-Password)                                            |
 | `EXPOSE_FEED_ENDPOINTS`     | No        | `false`                   | See [RSS feed docs](https://github.com/kieraneglin/pinchflat/wiki/Podcast-RSS-Feeds)                                                      |

@@ -18,6 +18,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   alias Pinchflat.Metadata.MetadataParser
   alias Pinchflat.Metadata.MetadataFileHelpers
   alias Pinchflat.Utils.FilesystemUtils
+  alias Pinchflat.Downloading.StagedDownload
   alias Pinchflat.Downloading.DownloadOptionBuilder
 
   alias Pinchflat.YtDlp.Media, as: YtDlpMedia
@@ -84,24 +85,28 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     output_filepath = FilesystemUtils.generate_metadata_tmpfile(:json)
 
     try do
-      download_and_recover(media_item, override_opts, output_filepath)
+      StagedDownload.with_directory(fn directory ->
+        download_and_recover(media_item, override_opts, output_filepath, directory)
+      end)
     after
       File.rm(output_filepath)
     end
   end
 
-  defp download_and_recover(media_item, override_opts, output_filepath) do
+  defp download_and_recover(media_item, override_opts, output_filepath, directory) do
     media_with_preloads = Repo.preload(media_item, [:metadata, source: :media_profile])
+    opts = Keyword.put(override_opts, :staging_directory, directory)
 
     {result, use_cookies} =
-      download_with_options(media_item.original_url, media_with_preloads, output_filepath, override_opts)
+      download_with_options(media_item.original_url, media_with_preloads, output_filepath, opts)
 
     case result do
       {:ok, :members_only} ->
         {:skipped, :members_only}
 
       {:ok, parsed_json} ->
-        update_media_item_from_parsed_json(media_with_preloads, parsed_json, use_cookies)
+        metadata = StagedDownload.publish!(parsed_json, opts)
+        update_media_item_from_parsed_json(media_with_preloads, metadata, use_cookies)
 
       {:error, :unsuitable_for_download} ->
         message =
@@ -115,7 +120,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
         Logger.error("yt-dlp download error for media item ##{media_with_preloads.id}: #{inspect(message)}")
 
         if String.contains?(to_string(message), recoverable_errors()) do
-          attempt_recovery_from_error(media_with_preloads, output_filepath, message, use_cookies)
+          attempt_recovery_from_error(media_with_preloads, output_filepath, message, use_cookies, opts)
         else
           {:error, :download_failed, message}
         end
@@ -127,7 +132,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     end
   end
 
-  defp attempt_recovery_from_error(media_with_preloads, output_filepath, error_message, use_cookies) do
+  defp attempt_recovery_from_error(media_with_preloads, output_filepath, error_message, use_cookies, opts) do
     with {:ok, contents} <- File.read(output_filepath),
          {:ok, parsed_json} <- Phoenix.json_library().decode(contents) do
       Logger.info("""
@@ -136,7 +141,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
       anyway
       """)
 
-      {:ok, updated_media_item} = update_media_item_from_parsed_json(media_with_preloads, parsed_json, use_cookies)
+      metadata = StagedDownload.publish!(parsed_json, opts)
+      {:ok, updated_media_item} = update_media_item_from_parsed_json(media_with_preloads, metadata, use_cookies)
       {:recovered, updated_media_item, error_message}
     else
       err ->
@@ -204,6 +210,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     case with_cookie_retry(source, should_use_cookies, check) do
       {{:ok, :downloadable}, use_cookies} ->
         with_cookie_retry(source, use_cookies, fn cookies ->
+          options = StagedDownload.output_options(options, override_opts[:staging_directory])
           YtDlpMedia.download(url, options, output_filepath: output_filepath, use_cookies: cookies)
         end)
 
