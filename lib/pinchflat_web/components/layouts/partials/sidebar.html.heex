@@ -71,7 +71,7 @@
           >
             <span>Pinchflat {Application.spec(:pinchflat)[:vsn]}</span>
             <a
-              href="https://github.com/kieraneglin/pinchflat/releases"
+              href="https://github.com/DylanM05/pinchflat-plus/releases"
               target="_blank"
               class="bg-meta-2 text-boxdark px-1.5 rounded-full text-xs"
               x-cloak
@@ -80,6 +80,15 @@
               NEW
             </a>
           </span>
+          <% revision = Pinchflat.Build.revision() %>
+          <a
+            :if={revision}
+            href={"https://github.com/DylanM05/pinchflat-plus/commit/#{revision}"}
+            class="block px-4 pt-1 text-xs text-bodydark2 hover:text-white"
+            target="_blank"
+          >
+            Build {revision}
+          </a>
           <span class="group relative flex items-center gap-2.5 px-4 pt-2 text-sm">
             yt-dlp {Settings.get!(:yt_dlp_version)}
           </span>

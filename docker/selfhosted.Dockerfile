@@ -70,7 +70,9 @@ RUN yarn --cwd assets install --frozen-lockfile && mix assets.deploy && mix comp
 COPY config/runtime.exs config/
 
 COPY rel rel
-RUN mix release
+# The tag may change while Docker reuses the compiled application.
+ARG PINCHFLAT_VERSION
+RUN mix compile.app --force && mix release
 
 ## -- Release Stage --
 
@@ -139,6 +141,9 @@ EXPOSE ${PORT}
 
 # Only copy the final release from the build stage
 COPY --from=builder /app/_build/${MIX_ENV}/rel/pinchflat ./
+
+ARG PINCHFLAT_REVISION
+ENV PINCHFLAT_REVISION=${PINCHFLAT_REVISION}
 
 HEALTHCHECK --interval=30s --start-period=15s \
   CMD curl --fail http://localhost:${PORT}/healthcheck || exit 1

@@ -26,7 +26,7 @@ defmodule PinchflatWeb.Settings.SettingHTML do
 
   def diagnostic_info_string do
     """
-    - App Version: #{Application.spec(:pinchflat)[:vsn]}
+    - App Version: #{Pinchflat.Build.version()}
     - yt-dlp Version: #{Settings.get!(:yt_dlp_version)}
     - Apprise Version: #{Settings.get!(:apprise_version)}
     - System Architecture: #{to_string(:erlang.system_info(:system_architecture))}

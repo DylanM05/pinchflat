@@ -82,6 +82,8 @@ jobs:
         with:
           context: .
           file: ./docker/selfhosted.Dockerfile
+          build-args: |
+            PINCHFLAT_REVISION=${{ github.sha }}
           # If the event is a release, use the release_arch, otherwise use the
           # platforms input if present, falling back to dev_arch
           platforms: ${{ github.event_name == 'release' && env.release_arch || (github.event.inputs.platforms || env.dev_arch) }}
