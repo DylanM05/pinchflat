@@ -499,6 +499,38 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
   end
 
   describe "index_and_enqueue_download_for_media_items when testing the download archive" do
+    test "chooses the newest matches once and keeps new uploads without backfilling" do
+      source = source_fixture(initial_download_count: 2, title_filter_regex: "^Match")
+
+      video = fn id, title, date ->
+        Jason.encode!(%{id: id, title: title, original_url: "https://example.com/#{id}", upload_date: date})
+      end
+
+      initial = [
+        video.("old", "Match", "20240101"),
+        video.("excluded", "Skip", "20240301"),
+        video.("first", "Match", "20240201"),
+        video.("second", "Match", "20240201"),
+        video.("tie", "Match", "20240201")
+      ]
+
+      today = Calendar.strftime(Date.utc_today(), "%Y%m%d")
+      uploads = for id <- ~w(new1 new2 new3), do: video.(id, "Match", today)
+      later = uploads ++ [video.("archive", "Match", "20230101") | initial]
+
+      for {videos, expected} <- [{initial, ~w(first second)}, {later, ~w(first new1 new2 new3 second)}] do
+        expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes_for_collection, _, _, _ ->
+          {:ok, Enum.join(videos, "\n")}
+        end)
+
+        source = Repo.reload!(source)
+        assert :ok = SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source, collect_results: false)
+        pending = Pinchflat.Media.list_pending_media_items_for(source)
+        assert Enum.sort(Enum.map(pending, & &1.media_id)) == expected
+        assert length(all_enqueued(worker: MediaDownloadWorker)) == length(expected)
+      end
+    end
+
     test "limits only the first successful index" do
       source = source_fixture(initial_index_limit: 3)
 

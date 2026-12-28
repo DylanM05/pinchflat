@@ -166,12 +166,26 @@ defmodule Pinchflat.Media do
     # (for example an early-access video going public) should replace it.
     attrs = if is_nil(attrs[:availability]), do: Map.delete(attrs, :availability), else: attrs
 
-    %MediaItem{}
+    # Keep the original selection on conflict, even when a full index revisits older videos.
+    %MediaItem{in_download_window: new_upload?(source, attrs.uploaded_at)}
     |> MediaItem.changeset(attrs)
     |> Repo.insert(
       on_conflict: index_update(attrs),
       conflict_target: [:source_id, :media_id]
     )
+  end
+
+  defp new_upload?(%Source{initial_download_count: nil}, _), do: false
+  defp new_upload?(%Source{last_indexed_at: nil}, _), do: false
+  defp new_upload?(_, nil), do: false
+
+  defp new_upload?(source, uploaded_at) do
+    # Some extractors only report the upload day.
+    if DateTime.to_time(uploaded_at) == ~T[00:00:00] do
+      Date.compare(DateTime.to_date(uploaded_at), DateTime.to_date(source.inserted_at)) != :lt
+    else
+      DateTime.compare(uploaded_at, source.inserted_at) != :lt
+    end
   end
 
   defp index_update(attrs) do

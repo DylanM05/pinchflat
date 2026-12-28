@@ -117,22 +117,44 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
 
     result = if Keyword.get(opts, :collect_results, true), do: Enum.to_list(results), else: Stream.run(results)
 
+    select_initial_downloads(source)
     Sources.update_source(source, %{last_indexed_at: DateTime.utc_now()})
     DownloadingHelpers.enqueue_pending_download_tasks(source)
 
     result
   end
 
+  # Decide once, after a successful index, since playlist order can differ from upload order.
+  defp select_initial_downloads(%Source{last_indexed_at: nil, initial_download_count: count} = source)
+       when is_integer(count) do
+    selected =
+      MediaQuery.new()
+      |> MediaQuery.require_assoc(:media_profile)
+      |> where(^MediaQuery.for_source(source))
+      |> where(^MediaQuery.matches_download_filters())
+      |> order_by([m], desc: m.uploaded_at, asc: m.id)
+      |> limit(^count)
+      |> select([m], m.id)
+
+    Repo.update_all(from(m in MediaItem, where: m.id in subquery(selected)), set: [in_download_window: true])
+  end
+
+  defp select_initial_downloads(_source), do: :ok
+
   # The watcher processes new lines immediately. Replay the completed file lazily
   # to recover partial lines and records missed if the watcher timed out.
   defp setup_file_watcher_and_kickoff_indexing(source, path, opts) do
     was_forced = Keyword.get(opts, :was_forced, false)
     archive_opts = build_download_archive_options(source, was_forced)
-    {:ok, pid} = FileFollowerServer.start_link()
+
+    pid =
+      unless source.initial_download_count && is_nil(source.last_indexed_at) do
+        {:ok, pid} = FileFollowerServer.start_link()
+        setup_file_follower_watcher(pid, path, source)
+        pid
+      end
 
     try do
-      setup_file_follower_watcher(pid, path, source)
-
       command_opts =
         [output: DownloadOptionBuilder.build_output_path_for(source)] ++
           DownloadOptionBuilder.build_quality_options_for(source) ++ archive_opts ++ initial_limit(source)
@@ -140,7 +162,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
       runner_opts = [stream_to: path, use_cookies: Sources.use_cookies?(source, :indexing)]
       MediaCollection.get_media_attributes_for_collection(source.original_url, command_opts, runner_opts)
     after
-      FileFollowerServer.stop(pid)
+      if pid, do: FileFollowerServer.stop(pid)
       if archive = archive_opts[:download_archive], do: File.rm(archive)
     end
   end

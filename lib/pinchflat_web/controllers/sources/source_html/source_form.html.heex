@@ -3,7 +3,7 @@
   for={@changeset}
   action={@action}
   method={@method}
-  x-data="{ advancedMode: !!JSON.parse(localStorage.getItem('advancedMode')) }"
+  x-data={"{ advancedMode: !!JSON.parse(localStorage.getItem('advancedMode')), historyMode: '#{if @method == "post", do: "", else: "date"}' }"}
   x-init="$watch('advancedMode', value => localStorage.setItem('advancedMode', JSON.stringify(value)))"
 >
   <.error :if={@changeset.action}>
@@ -48,15 +48,17 @@
       Indexing Options
     </h3>
 
-    <.input
-      :if={@method == "post"}
-      field={f[:initial_index_limit]}
-      type="number"
-      min="1"
-      label="First index limit"
-      placeholder="All videos"
-      help="Start with the first N videos in source order, usually newest first. Later indexes can include older videos."
-    />
+    <section :if={@method == "post"} x-show="advancedMode && historyMode !== 'count'">
+      <.input
+        field={f[:initial_index_limit]}
+        x-bind:disabled="historyMode === 'count'"
+        type="number"
+        min="1"
+        label="First index limit"
+        placeholder="All videos"
+        help="Start with the first N videos in source order, usually newest first. Later indexes can include older videos."
+      />
+    </section>
 
     <section x-data="{ fastIndexingEnabled: null }">
       <.input
@@ -133,9 +135,43 @@
       />
     </section>
 
-    <section x-data={"{ cutoffDate: '#{f[:download_cutoff_date].value}' }"}>
+    <section :if={@method == "post"}>
+      <.input
+        type="select"
+        id="download-history"
+        name="source[download_history]"
+        label="Download history"
+        options={[{"All videos", "all"}, {"From a date", "date"}, {"Last X videos", "count"}]}
+        value={
+          cond do
+            f[:initial_download_count].value || f[:initial_download_count].errors != [] -> "count"
+            f[:download_cutoff_date].value -> "date"
+            true -> "all"
+          end
+        }
+        x-model.fill="historyMode"
+      />
+      <div x-show="historyMode === 'count'" x-cloak class="mt-4">
+        <.input
+          field={f[:initial_download_count]}
+          type="number"
+          label="Number of videos"
+          min="1"
+          placeholder="5"
+          x-bind:disabled="historyMode !== 'count'"
+          x-bind:required="historyMode === 'count'"
+          help="After the first scan, download the newest matching videos, then every new match. Older videos stay out of the queue."
+        />
+      </div>
+    </section>
+    <p :if={@method != "post" && f[:initial_download_count].value}>
+      Started with the last {f[:initial_download_count].value} matching videos. A cutoff date replaces this setting.
+    </p>
+    <section x-show="historyMode === 'date'" x-data={"{ cutoffDate: '#{f[:download_cutoff_date].value}' }"}>
       <.input
         field={f[:download_cutoff_date]}
+        x-bind:disabled="historyMode !== 'date'"
+        x-bind:required={@method == "post" && "historyMode === 'date'"}
         type="text"
         label="Download Cutoff Date"
         placeholder="YYYY-MM-DD"

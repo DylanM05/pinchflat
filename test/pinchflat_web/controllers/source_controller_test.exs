@@ -69,6 +69,24 @@ defmodule PinchflatWeb.SourceControllerTest do
   end
 
   describe "create source" do
+    test "offers the newest matching videos as an alternative to a date", %{conn: conn, create_attrs: attrs} do
+      html = conn |> get(~p"/sources/new") |> html_response(200)
+      assert html =~ "Last X videos"
+      assert html =~ ~s(name="source[initial_download_count]")
+
+      blank = post(conn, ~p"/sources", source: Map.put(attrs, :download_history, "count"))
+      assert html_response(blank, 200) =~ "enter the number of videos"
+
+      attrs = Map.merge(attrs, %{initial_download_count: "5", fast_index: true})
+      invalid = post(conn, ~p"/sources", source: Map.put(attrs, :download_cutoff_date, "2025-01-01"))
+      assert html_response(invalid, 200) =~ "cannot be combined"
+
+      expect(YtDlpRunnerMock, :run, &runner_function_mock/5)
+      assert %{id: id} = redirected_params(post(conn, ~p"/sources", source: attrs))
+      assert Pinchflat.Sources.get_source!(id).initial_download_count == 5
+      refute_enqueued(worker: Pinchflat.FastIndexing.FastIndexingWorker)
+    end
+
     test "rejects invalid limits before fetching and delays RSS for limited sources", %{conn: conn, create_attrs: attrs} do
       invalid = post(conn, ~p"/sources", source: Map.put(attrs, :initial_index_limit, "0"))
       assert html_response(invalid, 200) =~ "must be greater than 0"

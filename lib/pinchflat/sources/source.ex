@@ -28,6 +28,7 @@ defmodule Pinchflat.Sources.Source do
     series_directory
     index_frequency_minutes
     initial_index_limit
+    initial_download_count
     fast_index
     cookie_behaviour
     download_media
@@ -80,6 +81,7 @@ defmodule Pinchflat.Sources.Source do
     field :collection_type, Ecto.Enum, values: [:channel, :playlist]
     field :index_frequency_minutes, :integer, default: 60 * 24
     field :initial_index_limit, :integer
+    field :initial_download_count, :integer
     field :fast_index, :boolean, default: false
     field :cookie_behaviour, Ecto.Enum, values: [:disabled, :when_needed, :all_operations], default: :disabled
     field :download_media, :boolean, default: true
@@ -128,6 +130,8 @@ defmodule Pinchflat.Sources.Source do
     |> dynamic_default(:custom_name, fn cs -> get_field(cs, :collection_name) end)
     |> dynamic_default(:uuid, fn _ -> Ecto.UUID.generate() end)
     |> validate_required(required_fields)
+    |> validate_number(:initial_download_count, greater_than: 0, less_than_or_equal_to: 2_147_483_647)
+    |> validate_download_start()
     |> validate_title_regex()
     |> validate_min_and_max_durations()
     |> validate_number(:retention_period_days, greater_than_or_equal_to: 0)
@@ -137,6 +141,30 @@ defmodule Pinchflat.Sources.Source do
     |> validate_format(:original_url, youtube_channel_or_playlist_regex(), message: "must be a channel or playlist URL")
     |> cast_assoc(:metadata, with: &SourceMetadata.changeset/2, required: false)
     |> unique_constraint([:collection_id, :media_profile_id, :title_filter_regex], error_key: :original_url)
+  end
+
+  defp validate_download_start(changeset) do
+    count = get_field(changeset, :initial_download_count)
+
+    cond do
+      changeset.params["download_history"] == "count" && is_nil(count) ->
+        add_error(changeset, :initial_download_count, "enter the number of videos")
+
+      is_nil(count) ->
+        changeset
+
+      changeset.data.id && get_change(changeset, :download_cutoff_date) ->
+        put_change(changeset, :initial_download_count, nil)
+
+      get_field(changeset, :download_cutoff_date) || get_field(changeset, :initial_index_limit) ->
+        add_error(changeset, :initial_download_count, "cannot be combined with a date or first index limit")
+
+      changeset.data.id && changed?(changeset, :initial_download_count) ->
+        add_error(changeset, :initial_download_count, "can only be set on a new source")
+
+      true ->
+        changeset
+    end
   end
 
   @doc false

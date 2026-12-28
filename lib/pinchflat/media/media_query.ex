@@ -137,6 +137,14 @@ defmodule Pinchflat.Media.MediaQuery do
 
   defp eligible do
     dynamic(
+      [mi, source],
+      ^matches_download_filters() and
+        (is_nil(source.initial_download_count) or (not is_nil(source.last_indexed_at) and mi.in_download_window))
+    )
+  end
+
+  def matches_download_filters do
+    dynamic(
       [mi],
       not (^downloaded()) and
         not (^download_prevented()) and
