@@ -124,6 +124,8 @@ if config_env() == :prod do
     # This is configured in application.ex
     timezone: "UTC",
     log_path: log_path,
+    resource_log_path:
+      if(System.get_env("ENABLE_RESOURCE_LOG") == "true", do: Path.join([config_path, "logs", "resources.jsonl"])),
     base_route_path: base_route_path
 
   config :tzdata, :data_dir, tz_data_path
