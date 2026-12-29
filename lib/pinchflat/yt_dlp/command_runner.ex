@@ -45,7 +45,11 @@ defmodule Pinchflat.YtDlp.CommandRunner do
 
   defp run_to_file(url, command_opts, output_template, addl_opts, output_filepath, into) do
     print_to_file_opts = [{:print_to_file, output_template}, output_filepath]
-    user_configured_opts = cookie_file_options(addl_opts) ++ rate_limit_options(addl_opts) ++ misc_options()
+    settings = Settings.record()
+
+    user_configured_opts =
+      cookie_file_options(addl_opts) ++ rate_limit_options(settings, addl_opts) ++ misc_options(settings)
+
     # These must stay in exactly this order, hence why I'm giving it its own variable.
     all_opts = command_opts ++ print_to_file_opts ++ user_configured_opts ++ global_options()
     formatted_command_opts = [url] ++ CliUtils.parse_options(all_opts)
@@ -142,17 +146,14 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     end
   end
 
-  defp rate_limit_options(addl_opts) do
-    throughput_limit = Settings.get!(:download_throughput_limit)
-    sleep_interval_opts = sleep_interval_opts(addl_opts)
+  defp rate_limit_options(settings, addl_opts) do
+    throughput_limit = settings.download_throughput_limit
     throughput_option = if throughput_limit, do: [limit_rate: throughput_limit], else: []
 
-    throughput_option ++ sleep_interval_opts
+    throughput_option ++ sleep_interval_opts(settings.extractor_sleep_interval_seconds, addl_opts)
   end
 
-  defp sleep_interval_opts(addl_opts) do
-    sleep_interval = Settings.get!(:extractor_sleep_interval_seconds)
-
+  defp sleep_interval_opts(sleep_interval, addl_opts) do
     if sleep_interval <= 0 || Keyword.get(addl_opts, :skip_sleep_interval) do
       []
     else
@@ -164,8 +165,8 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     end
   end
 
-  defp misc_options do
-    if Settings.get!(:restrict_filenames), do: [:restrict_filenames], else: []
+  defp misc_options(settings) do
+    if settings.restrict_filenames, do: [:restrict_filenames], else: []
   end
 
   defp backend_executable do
