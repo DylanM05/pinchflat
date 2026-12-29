@@ -301,6 +301,92 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
     end
   end
 
+  describe "embedded artwork without external thumbnails" do
+    setup do
+      profile = media_profile_fixture(embed_thumbnail: true, download_thumbnail: false)
+      source = source_fixture(media_profile_id: profile.id, cookie_behaviour: :when_needed)
+      item = media_item_fixture(source_id: source.id, media_filepath: nil)
+      expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, _, _ -> {:ok, "{}"} end)
+      %{item: item}
+    end
+
+    test "keeps the embedded JPEG in the cache only", %{item: item} do
+      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
+        assert :embed_thumbnail in options
+        assert :write_thumbnail in options
+        path = private_jpeg(options)
+        File.cp!(thumbnail_filepath_fixture(), path)
+        send(self(), {:scratch, Path.dirname(path)})
+        {:ok, render_metadata(:media_metadata)}
+      end)
+
+      assert {:ok, saved} = MediaDownloader.download_for_media_item(item)
+      assert_received {:scratch, directory}
+      refute File.exists?(directory)
+      assert is_nil(saved.thumbnail_filepath)
+      assert File.read!(saved.metadata.thumbnail_filepath) == File.read!(thumbnail_filepath_fixture())
+    end
+
+    test "cleans up after a failed download", %{item: item} do
+      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
+        path = private_jpeg(options)
+        File.write!(path, "partial")
+        send(self(), {:scratch, Path.dirname(path)})
+        {:error, "failed", 1}
+      end)
+
+      assert {:error, :download_failed, _} = MediaDownloader.download_for_media_item(item)
+      assert_received {:scratch, directory}
+      refute File.exists?(directory)
+    end
+
+    test "an invalid image on retry falls back with cookies", %{item: item} do
+      path = Pinchflat.YtDlp.Cookies.path()
+      File.write!(path, ".youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tfixture\n")
+      on_exit(fn -> File.rm(path) end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
+        File.cp!(thumbnail_filepath_fixture(), private_jpeg(options))
+        {:error, "Sign in to confirm you're not a bot", 1}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
+        path = private_jpeg(options)
+        refute File.exists?(path)
+        File.write!(path, "invalid image")
+        {:ok, render_metadata(:media_metadata)}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, [use_cookies: true] -> {:ok, ""} end)
+      assert {:ok, _} = MediaDownloader.download_for_media_item(item)
+    end
+
+    test "respects a custom thumbnail configuration", %{item: item} do
+      root = Application.fetch_env!(:pinchflat, :extras_directory)
+      path = Path.join([root, "yt-dlp-configs", "media-item-#{item.id}-config.txt"])
+      Pinchflat.Utils.FilesystemUtils.write_p!(path, "--no-write-thumbnail")
+      on_exit(fn -> File.rm(path) end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
+        refute :write_thumbnail in options
+        {:ok, render_metadata(:media_metadata)}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, _ -> {:ok, ""} end)
+      assert {:ok, _} = MediaDownloader.download_for_media_item(item)
+    end
+  end
+
+  defp private_jpeg(options) do
+    "thumbnail:" <> template =
+      Enum.find_value(options, fn
+        {:output, "thumbnail:" <> _ = value} -> value
+        _ -> nil
+      end)
+
+    String.replace_suffix(template, "%(ext)s", "jpg")
+  end
+
   describe "download_for_media_item/3 when testing cookie retries" do
     setup do
       path = Pinchflat.YtDlp.Cookies.path()
