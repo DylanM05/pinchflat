@@ -61,7 +61,8 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
 
   defp skip_unique_check_on_miss(%{valid?: true, changes: changes} = job) do
     with %{unique: @download_unique, args: %{id: id} = args, worker: worker, queue: queue} <- changes,
-         true <- is_integer(id) and not Map.has_key?(args, "id"),
+         true <- id in -9_223_372_036_854_775_808..9_223_372_036_854_775_807,
+         false <- Map.has_key?(args, "id"),
          false <- Map.has_key?(changes, :replace),
          false <- active_candidate?(id, worker, queue) do
       Ecto.Changeset.delete_change(job, :unique)

@@ -70,6 +70,15 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
       end
     end
 
+    test "leaves IDs outside SQLite's integer range to Oban", %{media_item: item} do
+      for id <- [-9_223_372_036_854_775_809, 9_223_372_036_854_775_808] do
+        args = %{id: id}
+        assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(item, args)
+        assert {:ok, %{conflict?: true}} = Oban.insert(MediaDownloadWorker.new(args))
+        assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item, args)
+      end
+    end
+
     test "leaves custom uniqueness rules to Oban", %{media_item: item} do
       opts = [unique: [fields: [:worker]]]
       assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(item, %{}, opts)
