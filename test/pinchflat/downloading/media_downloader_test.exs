@@ -302,7 +302,13 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
   end
 
   describe "embedded artwork without external thumbnails" do
-    setup do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: dir} do
+      extras = Application.fetch_env!(:pinchflat, :extras_directory)
+      Application.put_env(:pinchflat, :extras_directory, dir)
+      on_exit(fn -> Application.put_env(:pinchflat, :extras_directory, extras) end)
+
       profile = media_profile_fixture(embed_thumbnail: true, download_thumbnail: false)
       source = source_fixture(media_profile_id: profile.id, cookie_behaviour: :when_needed)
       item = media_item_fixture(source_id: source.id, media_filepath: nil)
@@ -310,13 +316,13 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
       %{item: item}
     end
 
-    @tag :tmp_dir
     test "copies only attached artwork after the download succeeds", %{item: item, tmp_dir: dir} do
       path = audio_with_cover(dir)
 
       expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
         assert :embed_thumbnail in options
         refute :write_thumbnail in options
+        refute Enum.any?(options, &match?({:config_locations, _}, &1))
         {:ok, embedded_metadata(path)}
       end)
 
@@ -340,7 +346,6 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
       assert {:ok, _} = MediaDownloader.download_for_media_item(item)
     end
 
-    @tag :tmp_dir
     test "a video frame cannot stand in for missing artwork on cookie retry", %{item: item, tmp_dir: dir} do
       video = Path.join(dir, "video.mkv")
       assert {_, 0} = System.cmd("ffmpeg", ["-v", "error", "-i", thumbnail_filepath_fixture(), "-c:v", "copy", video])
@@ -360,7 +365,6 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
       assert {:ok, _} = MediaDownloader.download_for_media_item(item)
     end
 
-    @tag :tmp_dir
     test "respects a custom thumbnail configuration", %{item: item, tmp_dir: dir} do
       audio = audio_with_cover(dir)
       root = Application.fetch_env!(:pinchflat, :extras_directory)
