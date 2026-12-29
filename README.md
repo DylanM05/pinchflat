@@ -1,273 +1,66 @@
-<p align="center">  
-  <img 
-    src=".github/pinchflat-plus.png"
-    alt="Pinchflat+"
-    width="700" 
-  />
+<p align="center">
+  <img src=".github/pinchflat-plus.png" alt="Pinchflat+" width="520" />
 </p>
-
-<p align="center">  
-  <sup>
-    <em>Adapted from the original logo by <a href="https://github.com/hernandito" target="_blank">@hernandito</a></em>
-  </sup>
-</p>
-
-**Pinchflat+** is an independently maintained fork of [Pinchflat](https://github.com/kieraneglin/pinchflat). If you already use Pinchflat, see [Switching images](#switching-images) to keep your library and settings. The wiki and app store listing below refer to the original project.
-
-> [!IMPORTANT]
-> (2025-02-14) [zakkarry](https://github.com/sponsors/zakkarry), who is a collaborator on [cross-seed](https://github.com/cross-seed/cross-seed) and an extremely helpful community member in general, is facing hard times due to medical debt and family illness. If you're able, please consider [sponsoring him on GitHub](https://github.com/sponsors/zakkarry) or donating via [buymeacoffee](https://tip.ary.dev). Tell him I sent you!
-
-<div align="center">
-
-[![](https://img.shields.io/github/license/kieraneglin/pinchflat?style=for-the-badge&color=ee512b)](LICENSE)
-[![Pinchflat+ releases](https://img.shields.io/badge/GitHub-Releases-purple?style=for-the-badge&logo=github)](https://github.com/DylanM05/pinchflat-plus/releases)
-[![Pinchflat+ Discord](https://img.shields.io/static/v1?style=for-the-badge&logo=discord&message=Chat&color=5865F2&label=Discord)](https://discord.gg/Ubqk8evHe4)
-[![](https://img.shields.io/github/actions/workflow/status/kieraneglin/pinchflat/lint_and_test.yml?style=for-the-badge)](#)
-[![](https://img.shields.io/static/v1?label=Dev%20Containers&message=Open&color=blue&logo=visualstudiocode&style=for-the-badge)](https://vscode.dev/redirect?url=vscode://ms-vscode-remote.remote-containers/cloneInVolume?url=https://github.com/kieraneglin/pinchflat)
-
-</div>
 
 # Pinchflat+
 
-## Table of contents:
+Pinchflat+ follows YouTube channels and playlists and saves new videos to your server with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Watch them in Plex, Jellyfin, or Kodi, or subscribe to an audio feed in your podcast app.
 
-- [What it does](#what-it-does)
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [Installation](#installation)
-  - [Unraid](#unraid)
-  - [Portainer](#portainer)
-  - [Docker](#docker)
-  - [Environment Variables](#environment-variables)
-  - [A note on reverse proxies](#reverse-proxies)
-- [Username and Password (authentication)](https://github.com/kieraneglin/pinchflat/wiki/Username-and-Password)
-- [Frequently asked questions](https://github.com/kieraneglin/pinchflat/wiki/Frequently-Asked-Questions)
-- [Documentation](https://github.com/kieraneglin/pinchflat/wiki)
-- [EFF donations](#eff-donations)
-- [Pre-release disclaimer](#pre-release-disclaimer)
-- [Development and Contributing](https://github.com/kieraneglin/pinchflat/wiki/Development-and-Contributing)
+- Choose video quality, audio, subtitles, and file names in a media profile.
+- Filter by title or duration, skip members-only videos, and manage settings across multiple sources.
+- See what's downloading and what's next. Pause the queue while active downloads finish.
 
-## What it does
+[Switch from Pinchflat](#switching-images) · [Configuration and maintenance](docs/operations.md) · [Releases](https://github.com/DylanM05/pinchflat-plus/releases) · [Discord](https://discord.gg/Ubqk8evHe4)
 
-Pinchflat+ is a self-hosted YouTube media manager built on [yt-dlp](https://github.com/yt-dlp/yt-dlp). Choose the channels and playlists you want to follow and set your download rules. Pinchflat+ checks for new videos and saves them to disk for playback in Plex, Jellyfin, Kodi, or VLC.
+## Quick start with Docker Compose
 
-You can also [download individual videos](https://github.com/kieraneglin/pinchflat/wiki/Frequently-Asked-Questions#how-do-i-download-one-off-videos).
-
-If it doesn't work for your use case, please make a feature request! You can also check out these great alternatives: [Tube Archivist](https://github.com/tubearchivist/tubearchivist), [ytdl-sub](https://github.com/jmbannon/ytdl-sub), and [TubeSync](https://github.com/meeb/tubesync)
-
-## Features
-
-- Self-contained - just one Docker container with no external dependencies
-- Powerful naming system so content is stored where and how you want it
-- Easy-to-use web interface with presets to get you started right away
-- First-class support for media center apps like Plex, Jellyfin, and Kodi ([docs](https://github.com/kieraneglin/pinchflat/wiki/Frequently-Asked-Questions#how-do-i-get-media-into-plexjellyfinkodi))
-- Supports serving RSS feeds to your favourite podcast app ([docs](https://github.com/kieraneglin/pinchflat/wiki/Podcast-RSS-Feeds))
-- Automatically downloads new content from channels and playlists
-  - Uses a novel approach to download new content more quickly than other apps
-- Supports downloading audio content
-- Custom rules for handling YouTube Shorts and livestreams
-- Apprise support for notifications
-- Allows automatically redownloading new media after a set period
-  - This can help improve the download quality of new content or improve SponsorBlock tags
-- Optionally automatically delete old content ([docs](https://github.com/kieraneglin/pinchflat/wiki/Automatically-Delete-Media))
-- Advanced options like setting cutoff dates and filtering by title ([docs](https://github.com/kieraneglin/pinchflat/wiki/Frequently-Asked-Questions#i-only-want-certain-videos-from-a-source---how-can-i-only-download-those))
-- Reliable hands-off operation
-- Can pass cookies to YouTube to download your private playlists ([docs](https://github.com/kieraneglin/pinchflat/wiki/YouTube-Cookies))
-- Sponsorblock integration
-- \[Advanced\] allows custom `yt-dlp` options ([docs](https://github.com/kieraneglin/pinchflat/wiki/%5BAdvanced%5D-Custom-yt%E2%80%90dlp-options))
-- \[Advanced\] supports running custom scripts when after downloading/deleting media (alpha - [docs](https://github.com/kieraneglin/pinchflat/wiki/%5BAdvanced%5D-Custom-lifecycle-scripts))
-
-## Screenshots
-
-<img src="priv/static/images/app-form-screenshot.jpg" alt="Pinchflat screenshot" width="700" />
-<img src="priv/static/images/app-screenshot.jpg" alt="Pinchflat screenshot" width="700" />
-
-## Installation
-
-### Docker image tags
-
-Use `ghcr.io/dylanm05/pinchflat-plus` with one of these tags. A tag becomes available after its first successful publish.
-
-| Tag        | Contents                                              |
-| ---------- | ----------------------------------------------------- |
-| `:latest`  | The latest stable GitHub release                      |
-| `:0.1.0`   | A specific release, shown here for `v0.1.0`           |
-| `:nightly` | A daily snapshot of `:dev` taken at 04:23 UTC         |
-| `:dev`     | The last successful build from `maintenance/baseline` |
-
-Existing installations using `ghcr.io/dylanm05/pinchflat:dev` receive the same development image.
-The nightly snapshot keeps the development version and commit shown in the app. Stable versions come from published GitHub release tags such as `v0.1.0`. Prereleases do not publish images.
-
-### Switching images
-
-Build the fork on the Docker host with `docker build -f docker/selfhosted.Dockerfile -t pinchflat-maintenance:release .`. The examples below use this local tag. For Podman, build with `podman build` instead.
-
-1. Stop the old container and back up the entire config directory, including hidden files. Include the database separately if you set `DATABASE_PATH` outside that directory.
-2. Change just the image to `pinchflat-maintenance:release`. Keep the old mounts, container paths, user, port, and environment variables. Only one instance should use the database at a time.
-3. Start the new container. Check `/healthcheck`, open an existing source, and confirm that a downloaded video is still accessible. To roll back, stop the new container, restore the backup, and start the previous image.
-
-Existing `SECRET_KEY_BASE` values take precedence. Without one, the container creates a private `.secret_key_base` in the config directory on first start. Old browser sessions may need a refresh. Keep that file in future backups. No new environment variables or database migrations are required for this update.
-
-### Checking a build
-
-Run `bash tooling/check_upgrade.sh pinchflat-maintenance:release` to test an upgrade from the pinned upstream image. It creates isolated Docker volumes, seeds sample records, checks the web pages after two starts, compares the saved data, and removes the test volumes.
-
-Run `MIX_ENV=test mix run --no-start tooling/index_memory.exs 50000` in the development environment to compare collection parsing with the old implementation. It checks that both paths produce the same record count and rolling hash. The reported peak samples cover the Elixir VM during replay. They exclude the downloader, database writes and file watcher.
-
-### Investigating memory during indexing
-
-To see which process grows during a scan, run this on the Docker host. Replace `pinchflat` with your container name. Stop sampling with Ctrl+C. The output omits command arguments, video URLs and cookie paths.
-
-```sh
-docker exec pinchflat sh -c 'while :; do
-  date -u
-  ps -C beam.smp,yt-dlp,deno,ffmpeg -o pid,ppid,pgid,etimes,rss,comm
-  sleep 30
-done'
-```
-
-RSS is resident memory in KiB. Compare the same PID over time. A standalone yt-dlp launcher and its worker normally share a process group (PGID). After cancelling a scan, check whether that group disappears. Several groups can be active when multiple jobs are running. For a report, include the app and yt-dlp versions, whether the scan was forced, and the samples around the spike.
-
-### Unraid
-
-Simply search for Pinchflat in the Community Apps store!
-
-### Portainer
-
-> [!IMPORTANT]  
-> See the note below about storing config on a network file share. It's preferred to store the config on a local disk if at all possible.
-
-Docker Compose file:
+For a new installation on **Linux AMD64**, save this as `compose.yaml` in an empty directory. It uses the **development build**. On ARM64, [build the image locally](docs/operations.md#build-from-source).
 
 ```yaml
-version: '3'
 services:
   pinchflat:
-    image: pinchflat-maintenance:release
-    environment:
-      # Set the timezone to your local timezone
-      - TZ=America/New_York
+    image: ghcr.io/dylanm05/pinchflat-plus:dev
+    restart: unless-stopped
+    user: '1000:1000'
     ports:
-      - '8945:8945'
+      - '127.0.0.1:8945:8945'
     volumes:
-      - /host/path/to/config:/config
-      - /host/path/to/downloads:/downloads
+      - ./config:/config
+      - ./downloads:/downloads
 ```
 
-### Docker
-
-1. Create two directories on your host machine: one for storing config and one for storing downloaded media. Make sure they're both writable by the user running the Docker container.
-2. Build the local image as described in [Switching images](#switching-images).
-3. Run the container:
-
-```bash
-# Be sure to replace /host/path/to/config and /host/path/to/downloads below with
-# the paths to the directories you created in step 1
-# Be sure to replace America/New_York with your local timezone
-docker run \
-  -e TZ=America/New_York \
-  -p 8945:8945 \
-  -v /host/path/to/config:/config \
-  -v /host/path/to/downloads:/downloads \
-  pinchflat-maintenance:release
-```
-
-### Podman
-
-The Podman setup is similar to Docker but changes a few flags to run under a User Namespace instead of root. To run Pinchflat under Podman and use the current user's UID/GID for file access run this:
-
-```
-podman run \
-  --security-opt label=disable \
-  --userns=keep-id --user=$UID \
-  -e TZ=America/Los_Angeles \
-  -p 8945:8945 \
-  -v /host/path/to/config:/config:rw \
-  -v /host/path/to/downloads/:/downloads:rw \
-  pinchflat-maintenance:release
-```
-
-Using this setup consider creating a new `pinchflat` user and giving that user ownership to the config and download directory. See [Podman --userns](https://docs.podman.io/en/v4.6.1/markdown/options/userns.container.html) docs.
-
-### IMPORTANT: File permissions
-
-You _must_ ensure the host directories you've mounted are writable by the user running the Docker container. If you get a permission error follow the steps it suggests. See [#106](https://github.com/kieraneglin/pinchflat/issues/106) for more.
-
-> [!IMPORTANT]
-> It's not recommended to run the container as root. Doing so can create permission issues if other apps need to work with the downloaded media.
-
-### ADVANCED: Storing Pinchflat config directory on a network share
-
-As pointed out in [#137](https://github.com/kieraneglin/pinchflat/issues/137), SQLite doesn't like being run in WAL mode on network shares. If you're running Pinchflat on a network share, you can disable WAL mode by setting the `JOURNAL_MODE` environment variable to `delete`. This will make Pinchflat run in rollback journal mode which is less performant but should work on network shares.
-
-> [!CAUTION]
-> Changing this setting from WAL to `delete` on an existing Pinchflat instance could, conceivably, result in data loss. Only change this setting if you know what you're doing, why this is important, and are okay with possible data loss or DB corruption. Backup your database first!
-
-If you change this setting and it works well for you, please leave a comment on [#137](https://github.com/kieraneglin/pinchflat/issues/137)! Doubly so if it does _not_ work well.
-
-### SQLite maintenance
-
-SQLite keeps freed pages for reuse. Check how much space is reusable with
-`docker compose exec pinchflat python3 /app/database.py`. This report leaves your data unchanged.
-
-To reclaim space, stop every instance using this database. Allow free space equal to three times the database size for a backup and [SQLite VACUUM](https://www.sqlite.org/lang_vacuum.html).
+Replace `1000:1000` with your user's numeric UID and GID (`id -u` and `id -g`). Both directories must be writable by that user. Keep `./config` on local storage for SQLite.
 
 ```sh
-docker compose stop pinchflat
-docker compose run --rm --no-deps pinchflat python3 /app/database.py --compact
-docker compose start pinchflat
+mkdir -p config downloads
+docker compose up -d
 ```
 
-If there are free pages, the command saves a verified `.bak` next to the database before rebuilding it. Keep the backup until you have checked the result, then move it off the volume to reclaim the space. No compaction runs on a schedule.
+Open [Pinchflat+](http://127.0.0.1:8945) on the Docker host. The example binds to localhost because authentication is off by default. For access from another device, see [remote access](docs/operations.md#remote-access).
 
-### Environment variables
+Create a **Media Profile**, then add a channel or playlist under **Sources**. To start with five videos, choose **Download history → Last X videos** and enter `5`. Pinchflat+ downloads the five newest matches, then every new match. It keeps the earlier downloads unless you set a retention period.
 
-| Name                        | Required? | Default                   | Notes                                                                                                                                     |
-| --------------------------- | --------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `TZ`                        | No        | `UTC`                     | Must follow IANA TZ format                                                                                                                |
-| `LOG_LEVEL`                 | No        | `debug`                   | Can be set to `info` but `debug` is strongly recommended                                                                                  |
-| `DATABASE_TIMEOUT_MS`       | No        | `15000`                   | Default database operation timeout in milliseconds. Increase for slow storage. SQLite's lock wait is separate.                            |
-| `UMASK`                     | No        | `022`                     | Unraid users may want to set this to `000`                                                                                                |
-| `TEMP_DOWNLOAD_PATH`        | No        |                           | Absolute path to a writable local directory for downloads and processing. Mount it separately from `/downloads`.                          |
-| `BASIC_AUTH_USERNAME`       | No        |                           | See [authentication docs](https://github.com/kieraneglin/pinchflat/wiki/Username-and-Password)                                            |
-| `BASIC_AUTH_PASSWORD`       | No        |                           | See [authentication docs](https://github.com/kieraneglin/pinchflat/wiki/Username-and-Password)                                            |
-| `EXPOSE_FEED_ENDPOINTS`     | No        | `false`                   | See [RSS feed docs](https://github.com/kieraneglin/pinchflat/wiki/Podcast-RSS-Feeds)                                                      |
-| `ENABLE_IPV6`               | No        | `false`                   | Setting to _any_ non-blank value will enable IPv6                                                                                         |
-| `JOURNAL_MODE`              | No        | `wal`                     | Set to `delete` if your config directory is stored on a network share (not recommended)                                                   |
-| `DATABASE_POOL_SIZE`        | No        | `5`                       | SQLite connections (1–5). Try 1 for frequent database busy errors. Reads then queue behind writes.                                        |
-| `TZ_DATA_DIR`               | No        | `/etc/elixir_tzdata_data` | The container path where the timezone database is stored                                                                                  |
-| `BASE_ROUTE_PATH`           | No        | `/`                       | The base path for route generation. Useful when running behind certain reverse proxies - prefixes must be stripped.                       |
-| `YT_DLP_WORKER_CONCURRENCY` | No        | `2`                       | The number of concurrent workers that use `yt-dlp` _per queue_. Set to 1 if you're getting IP limited, otherwise don't touch it           |
-| `ENABLE_PROMETHEUS`         | No        | `false`                   | Setting to _any_ non-blank value will enable Prometheus. See [docs](https://github.com/kieraneglin/pinchflat/wiki/Prometheus-and-Grafana) |
-| `ENABLE_RESOURCE_LOG`       | No        | `false`                   | Set to `true` to record a temporary [resource baseline](#resource-baseline) every five minutes.                                           |
+## Docker image tags
 
-### Resource baseline
+The published development images for `ghcr.io/dylanm05/pinchflat-plus` target Linux AMD64. Use `:dev` or `:nightly` until the first stable release.
 
-Set `ENABLE_RESOURCE_LOG=true` and recreate the container. Pinchflat appends a JSON line at startup and every five minutes, even when idle. After a week, export the file with `docker compose cp pinchflat:/config/logs/resources.jsonl ./resources.jsonl`. Remove the setting and recreate the container before deleting the original.
+| Tag                                     | What you get                                                                       |
+| --------------------------------------- | ---------------------------------------------------------------------------------- |
+| `:dev`                                  | The latest successful development build from `maintenance/baseline`.               |
+| `:nightly`                              | A snapshot of `:dev` scheduled daily at 04:23 UTC.                                 |
+| `:latest` or a version such as `:0.1.0` | The latest stable release or a specific version, available only after publication. |
 
-The recorder stops at 2,305 samples (eight days of uninterrupted use) or 8 MiB, whichever comes first. Restarts reuse the same file and budget. No data is uploaded.
+Check [Releases](https://github.com/DylanM05/pinchflat-plus/releases) before choosing a stable tag. The older `ghcr.io/dylanm05/pinchflat:dev` name still receives the same development build.
 
-Samples include UTC time, active jobs by queue, Pinchflat and helper process memory, and Linux cgroup v2 counters where available. CPU percentage averages the interval since the previous sample (100% is one core). Disk and network byte counters are cumulative and may reset on restart. Network totals cover the container's network namespace, which can be shared in host networking mode. Short-lived processes may finish between samples.
+## Switching images
 
-### Reverse Proxies
+1. Stop the existing container. Back up the entire config directory, including hidden files such as `.secret_key_base`. If `DATABASE_PATH` points elsewhere, back up that database too. Keep the old image for rollback.
+2. Change only the image in your existing setup. Keep the same mounts, container paths, user, ports, and environment variables, including any `SECRET_KEY_BASE`. Run only one instance against the database.
+3. For a published image, run `docker compose pull pinchflat` and then `docker compose up -d pinchflat`. Substitute your service name if it differs. Startup applies pending database migrations automatically.
+4. Check `/healthcheck`, open an existing source, and play a downloaded video. To roll back, stop Pinchflat+, restore the pre-upgrade backup, and start the previous image.
 
-Pinchflat makes heavy use of websockets for real-time updates. If you're running Pinchflat behind a reverse proxy then you'll need to make sure it's configured to support websockets.
+## About the fork
 
-## EFF donations
+Pinchflat+ is an independently maintained fork of [Pinchflat](https://github.com/kieraneglin/pinchflat). The [original wiki](https://github.com/kieraneglin/pinchflat/wiki) covers shared features. Use this repository's instructions for installation and updates.
 
-Prior to 2024-05-10, a portion of all donations were given to the [Electronic Frontier Foundation](https://www.eff.org/). Now, the app doesn't accept donations that go to me personally and instead directs you straight to the EFF. [Here](https://github.com/kieraneglin/pinchflat/issues/234) are some people that have generously donated.
-
-The EFF defends your online liberties and [backed](https://github.com/github/dmca/blob/9a85e0f021f7967af80e186b890776a50443f06c/2020/11/2020-11-16-RIAA-reversal-effletter.pdf) `youtube-dl` when Google took them down.
-
-## Stability disclaimer
-
-This software is in active development and anything can break at any time. I make no guarantees about the stability of this software, forward-compatibility of updates, or integrity (both related to and independent of Pinchflat).
-
-## License
-
-See `LICENSE` file
-
-<!-- Images and links -->
-
-[license-badge]: https://img.shields.io/github/license/kieraneglin/pinchflat?style=for-the-badge&color=ee512b
-[license-badge-url]: LICENSE
+[AGPL-3.0 license](LICENSE) · Logo adapted from the original by [@hernandito](https://github.com/hernandito).
