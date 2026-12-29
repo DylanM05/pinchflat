@@ -5,11 +5,34 @@ defmodule Pinchflat.Downloading.DownloadingHelpersTest do
   import Pinchflat.SourcesFixtures
   import Pinchflat.ProfilesFixtures
 
+  alias Pinchflat.Media
   alias Pinchflat.Tasks
+  alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Downloading.DownloadingHelpers
   alias Pinchflat.Downloading.MediaDownloadWorker
 
   describe "enqueue_pending_download_tasks/1" do
+    test "skips active downloads while picking up missing and finished jobs" do
+      source = source_fixture()
+      missing = media_item_fixture(source_id: source.id, media_filepath: nil)
+
+      items =
+        for state <- ~w(available executing scheduled retryable completed cancelled discarded) do
+          item = media_item_fixture(source_id: source.id, media_filepath: nil)
+          {:ok, task} = MediaDownloadWorker.kickoff_with_task(item)
+          Repo.get!(Oban.Job, task.job_id) |> change(state: state) |> Repo.update!()
+          item
+        end
+
+      query = source |> Media.pending_media_query() |> DownloadQueue.without_active_downloads()
+      expected = [missing | Enum.drop(items, 4)]
+      assert Enum.map(Media.stream_media_refs(query, 2), & &1.id) == Enum.map(expected, & &1.id)
+
+      assert :ok = DownloadingHelpers.enqueue_pending_download_tasks(source)
+      refute Repo.exists?(query)
+      assert length(Media.list_pending_media_items_for(source)) == 8
+    end
+
     test "enqueues a job for each pending media item" do
       source = source_fixture()
       media_item = media_item_fixture(source_id: source.id, media_filepath: nil)

@@ -93,7 +93,7 @@ defmodule Pinchflat.Media do
     end)
   end
 
-  defp pending_media_query(source) do
+  def pending_media_query(source) do
     MediaQuery.new()
     |> MediaQuery.require_assoc(:media_profile)
     |> where(^dynamic(^MediaQuery.for_source(source) and ^MediaQuery.pending()))
