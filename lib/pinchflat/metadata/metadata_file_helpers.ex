@@ -55,6 +55,32 @@ defmodule Pinchflat.Metadata.MetadataFileHelpers do
     Phoenix.json_library().decode(json)
   end
 
+  @doc "Copy a downloaded JPEG into the metadata cache, falling back to yt-dlp on failure."
+  def copy_thumbnail_for(_media, nil), do: nil
+
+  def copy_thumbnail_for(media, path) do
+    destination = generate_filepath_for(media, "thumbnail.jpg")
+    temporary = destination <> ".#{Ecto.UUID.generate()}.tmp"
+
+    try do
+      with true <- Path.extname(path) in [".jpg", ".jpeg"],
+           :ok <- File.mkdir_p(Path.dirname(destination)),
+           {:ok, size} when size > 4 <- File.copy(path, temporary),
+           {:ok, true} <- File.open(temporary, [:read, :binary], &jpeg?(&1, size)),
+           :ok <- File.rename(temporary, destination) do
+        destination
+      else
+        _ -> nil
+      end
+    after
+      File.rm(temporary)
+    end
+  end
+
+  defp jpeg?(file, size) do
+    IO.binread(file, 3) == <<255, 216, 255>> and :file.pread(file, size - 2, 2) == {:ok, <<255, 217>>}
+  end
+
   @doc """
   Downloads and stores a thumbnail for a media item, returning the filepath.
   Chooses the highest quality thumbnail available and converts it to a JPG
