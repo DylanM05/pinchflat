@@ -25,7 +25,7 @@ You dont need to set any of these to get started. The paths are inside the conta
 | `TZ`                        | `UTC`                           | IANA time zone, such as `America/New_York`. `TIMEZONE` takes precedence if set.                       |
 | `TZ_DATA_PATH`              | `/config/extras/elixir_tz_data` | Writable directory for time zone data.                                                                |
 | `UMASK`                     | `022`                           | File creation mask.                                                                                   |
-| `LOG_LEVEL`                 | `debug`                         | Use `info` for less detail.                                                                           |
+| `LOG_LEVEL`                 | `info`                          | Set `LOG_LEVEL=debug` to see commands and their output when troubleshooting.                          |
 | `YT_DLP_WORKER_CONCURRENCY` | `2`                             | Workers per yt-dlp queue. Set to `1` to reduce parallel work.                                         |
 | `TEMP_DOWNLOAD_PATH`        | Unset                           | Absolute path for temporary downloads. Mount a writable local directory separately from `/downloads`. |
 | `DATABASE_PATH`             | `/config/db/pinchflat.db`       | SQLite database file.                                                                                 |
