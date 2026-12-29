@@ -2,9 +2,11 @@ defmodule Pinchflat.Boot.PreJobStartupTasksTest do
   use Pinchflat.DataCase
 
   import Pinchflat.JobFixtures
+  import Pinchflat.MediaFixtures
 
   alias Pinchflat.Settings
   alias Pinchflat.Boot.PreJobStartupTasks
+  alias Pinchflat.Downloading.MediaDownloadWorker
 
   setup do
     stub(YtDlpRunnerMock, :version, fn -> {:ok, "1"} end)
@@ -28,6 +30,33 @@ defmodule Pinchflat.Boot.PreJobStartupTasksTest do
   end
 
   describe "reset_executing_jobs" do
+    test "releases exhausted downloads without resetting the attempt limit or discarding history" do
+      exhausted =
+        for state <- ~w(executing available retryable scheduled) do
+          item = media_item_fixture(media_filepath: nil)
+          {:ok, task} = MediaDownloadWorker.kickoff_with_task(item, %{}, max_attempts: 1)
+          job = Repo.get!(Oban.Job, task.job_id) |> change(state: state, attempt: 1) |> Repo.update!()
+          {item, job}
+        end
+
+      active = media_item_fixture(media_filepath: nil)
+      {:ok, task} = MediaDownloadWorker.kickoff_with_task(active)
+      Repo.get!(Oban.Job, task.job_id) |> change(state: "executing", attempt: 1) |> Repo.update!()
+
+      PreJobStartupTasks.init(%{})
+      timestamps = Enum.map(exhausted, fn {_, job} -> Repo.reload!(job).discarded_at end)
+      PreJobStartupTasks.init(%{})
+
+      for {{item, job}, timestamp} <- Enum.zip(exhausted, timestamps) do
+        assert timestamp
+        assert %{state: "discarded", attempt: 1, discarded_at: ^timestamp} = Repo.reload!(job)
+        assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(item, %{force: true})
+      end
+
+      assert %{state: "retryable", attempt: 1} = Repo.get!(Oban.Job, task.job_id)
+      assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(active, %{force: true})
+    end
+
     test "resets executing jobs" do
       job = job_fixture()
       Repo.update_all(Oban.Job, set: [state: "executing"])

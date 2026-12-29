@@ -62,6 +62,15 @@ defmodule Pinchflat.Boot.PreJobStartupTasks do
   # in the "executing" state. This is a problem because the job runner will not
   # pick them up again
   defp reset_executing_jobs do
+    # Lite never fetches a job without attempts left, but its uniqueness
+    # check still sees it. Include waiting rows left by earlier restarts.
+    worker = Oban.Worker.to_string(Pinchflat.Downloading.MediaDownloadWorker)
+
+    Oban.Job
+    |> where([j], j.worker == ^worker and j.state in ~w(executing available retryable scheduled))
+    |> where([j], j.attempt >= j.max_attempts)
+    |> Repo.update_all(set: [state: "discarded", discarded_at: DateTime.utc_now()])
+
     {count, _} =
       Oban.Job
       |> where(state: "executing")
