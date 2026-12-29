@@ -27,6 +27,18 @@ defmodule Pinchflat.Downloading.DownloadQueue do
     |> Map.new()
   end
 
+  @doc "Skip existing downloads during queue catch-up. Oban still enforces uniqueness at insertion."
+  def without_active_downloads(query) do
+    active =
+      from t in Task,
+        join: j in assoc(t, :job),
+        where: t.media_item_id == parent_as(:media_item).id,
+        where: j.worker == @worker and j.state in @states,
+        select: 1
+
+    from m in query, as: :media_item, where: not exists(active)
+  end
+
   def snapshot(state, page) when state in @states do
     counts =
       jobs()

@@ -14,6 +14,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
   alias Pinchflat.Tasks
   alias Pinchflat.Sources.Source
   alias Pinchflat.Media.MediaItem
+  alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Downloading.MediaDownloadWorker
 
   @doc """
@@ -31,7 +32,9 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
 
   def enqueue_pending_download_tasks(%Source{download_media: true} = source, job_opts) do
     source
-    |> Media.stream_pending_media_refs()
+    |> Media.pending_media_query()
+    |> DownloadQueue.without_active_downloads()
+    |> Media.stream_media_refs()
     |> Enum.each(&MediaDownloadWorker.kickoff_with_task(&1, %{}, job_opts))
   end
 
