@@ -41,9 +41,15 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorkerTest do
 
       for result <- [{:ok, "{"}, {:ok, "null"}, {:error, "failed", 1}] do
         expect(YtDlpRunnerMock, :run, fn _, :get_source_details, _, _, _ -> {:ok, source_details_return_fixture()} end)
-        expect(YtDlpRunnerMock, :run, fn _, :get_source_metadata, _, _, _ -> result end)
+
+        expect(YtDlpRunnerMock, :run, fn _, :get_source_metadata, opts, _, _ ->
+          send(self(), {:scratch, Path.dirname(opts[:output])})
+          result
+        end)
 
         assert {:error, :source_metadata_unavailable} = perform_job(SourceMetadataStorageWorker, %{id: source.id})
+        assert_received {:scratch, directory}
+        refute File.exists?(directory)
         assert Repo.reload!(source).description == "Existing description"
       end
     end
@@ -154,6 +160,53 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorkerTest do
   end
 
   describe "perform/1 when testing source image downloading" do
+    test "only removes its scratch directory after saving both copies" do
+      profile = media_profile_fixture(download_source_images: true)
+      source = source_fixture(media_profile_id: profile.id)
+      filename = Path.join([Application.fetch_env!(:pinchflat, :media_directory), "Season 1", "bar.mp4"])
+      sibling = Pinchflat.Utils.FilesystemUtils.generate_metadata_tmpfile(:jpg)
+      on_exit(fn -> File.rm(sibling) end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_source_details, _, _, _ ->
+        {:ok, source_details_return_fixture(%{filename: filename})}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_source_metadata, opts, _, _ ->
+        directory = Path.dirname(opts[:output])
+        poster = Path.join(directory, "poster.jpg")
+        File.write!(poster, "poster")
+        send(self(), {:scratch, directory})
+        images = [%{id: "avatar_uncropped", filepath: poster}, %{id: "banner_uncropped", filepath: sibling}]
+        {:ok, Jason.encode!(%{thumbnails: images})}
+      end)
+
+      assert :ok = perform_job(SourceMetadataStorageWorker, %{id: source.id})
+      assert_received {:scratch, directory}
+      refute File.exists?(directory)
+      assert File.exists?(sibling)
+      saved = Repo.preload(Repo.reload!(source), :metadata)
+      assert File.read!(saved.poster_filepath) == "poster"
+      assert File.read!(saved.metadata.poster_filepath) == "poster"
+      Sources.delete_source(saved, delete_files: true)
+    end
+
+    test "removes partial thumbnails when copying fails" do
+      source = source_fixture()
+      expect(YtDlpRunnerMock, :run, fn _, :get_source_details, _, _, _ -> {:ok, source_details_return_fixture()} end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_source_metadata, opts, _, _ ->
+        directory = Path.dirname(opts[:output])
+        File.write!(Path.join(directory, "partial.jpg"), "partial")
+        send(self(), {:scratch, directory})
+        missing = Path.join(directory, "missing.jpg")
+        {:ok, Jason.encode!(%{thumbnails: [%{id: "avatar_uncropped", filepath: missing}]})}
+      end)
+
+      assert_raise File.CopyError, fn -> perform_job(SourceMetadataStorageWorker, %{id: source.id}) end
+      assert_received {:scratch, directory}
+      refute File.exists?(directory)
+    end
+
     test "downloads and stores source images" do
       stub(YtDlpRunnerMock, :run, fn
         _url, :get_source_details, _opts, _ot, _addl ->
