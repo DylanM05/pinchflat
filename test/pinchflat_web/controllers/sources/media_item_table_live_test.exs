@@ -26,6 +26,18 @@ defmodule PinchflatWeb.Sources.MediaItemTableLiveTest do
       assert has_element?(view, "a[aria-label^='Download error'][href='/sources/#{source.id}/media/#{item.id}']")
     end
 
+    test "refreshes only tables for the source that requested a reload", %{conn: conn, source: source} do
+      other = source_fixture()
+      {:ok, view, _} = live_isolated(conn, MediaItemTableLive, session: create_session(source))
+      {:ok, unrelated, _} = live_isolated(conn, MediaItemTableLive, session: create_session(other))
+      item = media_item_fixture(source_id: source.id, media_filepath: nil)
+      other_item = media_item_fixture(source_id: other.id, media_filepath: nil)
+
+      render_click(view, "reload_page")
+      assert render(view) =~ item.title
+      refute render(unrelated) =~ other_item.title
+    end
+
     test "shows message when no records", %{conn: conn, source: source} do
       {:ok, _view, html} = live_isolated(conn, MediaItemTableLive, session: create_session(source))
 

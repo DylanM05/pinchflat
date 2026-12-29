@@ -133,7 +133,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpersTest do
       source = source_fixture()
       media_item = media_item_fixture(source_id: source.id, media_filepath: "some/filepath.mp4")
 
-      assert [{:ok, _}] = DownloadingHelpers.kickoff_redownload_for_existing_media(source)
+      assert :ok = DownloadingHelpers.kickoff_redownload_for_existing_media(source)
 
       assert_enqueued(worker: MediaDownloadWorker, args: %{"id" => media_item.id})
     end
@@ -147,7 +147,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpersTest do
       _download_prevented =
         media_item_fixture(source_id: source.id, media_filepath: "some/filepath.mp4", prevent_download: true)
 
-      assert [] = DownloadingHelpers.kickoff_redownload_for_existing_media(source)
+      assert :ok = DownloadingHelpers.kickoff_redownload_for_existing_media(source)
 
       refute_enqueued(worker: MediaDownloadWorker)
     end

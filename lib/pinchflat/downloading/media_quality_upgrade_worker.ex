@@ -6,8 +6,6 @@ defmodule Pinchflat.Downloading.MediaQualityUpgradeWorker do
     unique: [period: :infinity, states: [:available, :scheduled, :retryable, :executing]],
     tags: ["media_item", "media_fetching", "show_in_dashboard"]
 
-  require Logger
-
   alias Pinchflat.Media
   alias Pinchflat.Downloading.MediaDownloadWorker
 
@@ -23,10 +21,8 @@ defmodule Pinchflat.Downloading.MediaQualityUpgradeWorker do
   """
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    upgradable_media = Media.list_upgradeable_media_items()
-    Logger.info("Redownloading #{length(upgradable_media)} media items")
-
-    Enum.each(upgradable_media, fn media_item ->
+    Media.stream_upgradeable_media_refs()
+    |> Enum.each(fn media_item ->
       MediaDownloadWorker.kickoff_with_task(media_item, %{quality_upgrade?: true})
     end)
   end

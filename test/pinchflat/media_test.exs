@@ -607,6 +607,25 @@ defmodule Pinchflat.MediaTest do
       {:ok, %{media_item_id: media_item.id}}
     end
 
+    test "status changes skip the search index even when the same text is assigned", %{media_item_id: id} do
+      # A marker in the sandboxed index makes an unnecessary rewrite observable.
+      Repo.query!("UPDATE media_items_search_index SET title = 'marker' WHERE rowid = ?", [id])
+      Repo.query!("UPDATE media_items SET prevent_download = 1, title = title WHERE id = ?", [id])
+
+      assert [%{id: ^id}] = Media.search("marker")
+    end
+
+    test "reindexes title edits and changes to and from a null description", %{media_item_id: id} do
+      item = Media.get_media_item!(id)
+      {:ok, item} = Media.update_media_item(item, %{description: nil})
+      assert [] = Media.search("lazy")
+      {:ok, item} = Media.update_media_item(item, %{description: "sleepy"})
+      assert [%{id: ^id}] = Media.search("sleepy")
+      {:ok, _} = Media.update_media_item(item, %{title: "New title"})
+      assert [] = Media.search("quick")
+      assert [%{id: ^id}] = Media.search("title")
+    end
+
     test "searches based on title", %{media_item_id: media_item_id} do
       assert [%{id: ^media_item_id}] = Media.search("quick")
     end
