@@ -6,9 +6,9 @@
 
 I wanted to be able to add a YouTube channel, grab the last 5 videos and have everything new download automatically. That way I dont have to grab the entire channel just to keep up with it.
 
-Pinchflat+ uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to save videos from channels and playlists to your server. You can watch them in Plex, Jellyfin or Kodi, or just grab the audio and use your favourite podcast app.
+Pinchflat+ uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to save videos from channels and playlists to your server. You can watch them in Plex, Jellyfin or Kodi, or just grab the audio and subscribe to the RSS feed in your favourite podcast app.
 
-[Switch from Pinchflat](#switching-images) · [Configuration and maintenance](docs/operations.md) · [Releases](https://github.com/DylanM05/pinchflat-plus/releases) · [Discord](https://discord.gg/Ubqk8evHe4)
+[Switch from Pinchflat](#switching-images) · [Wiki](https://github.com/DylanM05/pinchflat-plus/wiki) · [Configuration and maintenance](docs/operations.md) · [Releases](https://github.com/DylanM05/pinchflat-plus/releases) · [Discord](https://discord.gg/Ubqk8evHe4)
 
 ## Quick start with Docker Compose
 
@@ -42,7 +42,7 @@ Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres n
 2. Go to Sources → New source and paste in the channel or playlist URL. You can filter by title or duration and skip members-only videos. You can also change settings on multiple sources at once.
 3. Under Download history, pick Last X videos and enter `5`. Once the first scan finishes, it grabs the 5 newest videos that match your filters.
 
-When the next video comes out, you end up with 6. It doesnt delete the oldest one to keep you at 5. If you want older files deleted, set a retention period. Changing the cutoff date can also delete files.
+When the next video that matches your filters comes out, you end up with 6. It doesnt delete the oldest one to keep you at 5. If you want older files deleted, set a retention period. Changing the cutoff date can also delete files.
 
 On Home you can see whats downloading and whats up next. If you pause the queue, anything already running finishes first.
 
@@ -73,6 +73,6 @@ If you need to switch back, stop Pinchflat+, restore the backup you made in step
 
 ## About the fork
 
-Pinchflat+ is an independently maintained fork of [Pinchflat](https://github.com/kieraneglin/pinchflat). The [original wiki](https://github.com/kieraneglin/pinchflat/wiki) covers shared features. Use this repository's instructions for installation and updates.
+Pinchflat+ is an independently maintained fork of [Pinchflat](https://github.com/kieraneglin/pinchflat). I adapted the [original wiki](https://github.com/kieraneglin/pinchflat/wiki) for this fork. If youre setting up Pinchflat+, use the [updated instructions](https://github.com/DylanM05/pinchflat-plus/wiki/Installation).
 
 [AGPL-3.0 licence](LICENSE) · Logo adapted from the original by [@hernandito](https://github.com/hernandito).
