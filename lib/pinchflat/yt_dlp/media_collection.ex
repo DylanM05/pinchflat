@@ -18,7 +18,7 @@ defmodule Pinchflat.YtDlp.MediaCollection do
     - :file_listener_handler - a function that will be called with the path to the
       file that will be written to when yt-dlp is done. This is useful for
       setting up a file watcher to know when the file is ready to be read.
-    - :resume_offset - callback returning the byte offset already persisted by the live watcher.
+    - :checkpoint - callback returning the prefix already persisted by the live watcher, in bytes or lines.
     - :stream_to - a caller-owned output path. Return a lazy stream of records backed by that file.
     - :use_cookies - whether or not to use user-provided cookies when fetching the media details
 
@@ -41,7 +41,7 @@ defmodule Pinchflat.YtDlp.MediaCollection do
       if file_listener_handler, do: file_listener_handler.(output_filepath)
 
       with {:ok, output} <- backend_runner().run(url, action, all_command_opts, output_template, runner_opts) do
-        records = output |> resume_stream(addl_opts[:resume_offset]) |> stream_media_attributes()
+        records = output |> resume_stream(addl_opts[:checkpoint]) |> stream_media_attributes()
         {:ok, if(stream_path, do: records, else: Enum.to_list(records))}
       end
     after
@@ -49,8 +49,11 @@ defmodule Pinchflat.YtDlp.MediaCollection do
     end
   end
 
-  defp resume_stream(%File.Stream{path: path}, offset) when is_function(offset, 0) do
-    File.stream!(path, :line, read_offset: offset.())
+  defp resume_stream(%File.Stream{} = stream, checkpoint) when is_function(checkpoint, 0) do
+    case checkpoint.() do
+      {:bytes, offset} -> File.stream!(stream.path, :line, read_offset: offset)
+      {:lines, count} -> Stream.drop(stream, count)
+    end
   end
 
   defp resume_stream(output, _), do: output

@@ -163,7 +163,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
 
       runner_opts =
         if pid && opts[:collect_results] == false do
-          Keyword.put(runner_opts, :resume_offset, fn -> FileFollowerServer.finish(pid) end)
+          Keyword.put(runner_opts, :checkpoint, fn -> FileFollowerServer.finish(pid) end)
         else
           runner_opts
         end

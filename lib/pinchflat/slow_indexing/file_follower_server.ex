@@ -39,11 +39,11 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
     GenServer.cast(process, :stop)
   end
 
-  @doc "Stop after the current line and return the safe replay offset. A timed-out watcher needs full replay."
+  @doc "Stop after the current line and return the saved prefix. A stopped watcher needs full replay."
   def finish(process) do
     GenServer.call(process, :finish, :infinity)
   catch
-    :exit, {reason, _} when reason in [:noproc, :normal] -> 0
+    :exit, {reason, _} when reason in [:noproc, :normal] -> {:lines, 0}
   end
 
   # Server Callbacks
@@ -64,7 +64,7 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
       io_device: io_device,
       last_activity: DateTime.utc_now(),
       handler: handler,
-      replay_from: 0,
+      saved_lines: 0,
       contiguous: true
     }
 
@@ -74,8 +74,18 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
   end
 
   def handle_call(:finish, _from, state) do
+    # Seeking after each line discards read-ahead. Ask for the position only once,
+    # falling back to the saved line count if the watcher read past a gap.
+    checkpoint =
+      with true <- state.contiguous,
+           {:ok, offset} <- :file.position(state.io_device, :cur) do
+        {:bytes, offset}
+      else
+        _ -> {:lines, state.saved_lines}
+      end
+
     :file.close(state.io_device)
-    {:stop, :normal, state.replay_from, state}
+    {:stop, :normal, checkpoint, state}
   end
 
   @impl true
@@ -118,8 +128,7 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
         # Only skip a contiguous prefix of complete, successfully persisted records.
         state =
           if state.contiguous && result == :ok && String.ends_with?(line, "\n") do
-            {:ok, position} = :file.position(io_device, :cur)
-            %{state | replay_from: position}
+            %{state | saved_lines: state.saved_lines + 1}
           else
             %{state | contiguous: false}
           end
