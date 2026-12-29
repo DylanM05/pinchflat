@@ -26,10 +26,23 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   Returns {:ok, %Task{}} | {:error, :duplicate_job} | {:error, %Ecto.Changeset{}}
   """
   def kickoff_with_task(media_item, job_args \\ %{}, job_opts \\ []) do
-    %{id: media_item.id}
-    |> Map.merge(job_args)
-    |> MediaDownloadWorker.new(job_opts)
-    |> Tasks.create_job_with_task(media_item)
+    job = MediaDownloadWorker.new(Map.merge(%{id: media_item.id}, job_args), job_opts)
+
+    # Oban Lite checks uniqueness before inserting. Reserve the SQLite writer
+    # before that lookup and commit the job and its dashboard task together.
+    enqueue = fn ->
+      case Tasks.create_job_with_task(job, media_item) do
+        {:ok, task} -> task
+        {:error, :duplicate_job} -> :duplicate_job
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end
+
+    # A duplicate is a normal outcome, even inside a caller's transaction.
+    case Repo.transaction(enqueue, mode: :immediate) do
+      {:ok, :duplicate_job} -> {:error, :duplicate_job}
+      result -> result
+    end
   end
 
   @doc """
