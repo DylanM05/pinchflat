@@ -41,6 +41,17 @@ database_timeout =
     _ -> raise ArgumentError, "DATABASE_TIMEOUT_MS must be an integer between 1 and 4294967295"
   end
 
+if size = System.get_env("DATABASE_CACHE_SIZE_KIB") do
+  case Integer.parse(size) do
+    {kib, ""} when kib in 1..2_147_483_647 ->
+      # SQLite treats negative values as KiB and positive values as pages.
+      config :pinchflat, Pinchflat.Repo, cache_size: -kib
+
+    _ ->
+      raise ArgumentError, "DATABASE_CACHE_SIZE_KIB must be an integer between 1 and 2147483647"
+  end
+end
+
 config :pinchflat, Pinchflat.Repo,
   timeout: database_timeout,
   load_extensions: [
