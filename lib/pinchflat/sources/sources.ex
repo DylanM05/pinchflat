@@ -330,7 +330,7 @@ defmodule Pinchflat.Sources do
 
         # A limited first pass schedules RSS on completion. Starting both now
         # would let the feed import more than the requested number of videos.
-        if source.fast_index && is_nil(source.initial_index_limit) do
+        if source.fast_index && is_nil(source.initial_index_limit) && is_nil(source.initial_download_count) do
           FastIndexingHelpers.kickoff_indexing_task(source)
         end
 

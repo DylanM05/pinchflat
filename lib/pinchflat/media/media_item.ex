@@ -94,6 +94,7 @@ defmodule Pinchflat.Media.MediaItem do
 
     field :last_error, :string
     field :download_hold, Ecto.Enum, values: [:verification, :membership, :sign_in, :unavailable]
+    field :in_download_window, :boolean, default: false
     field :prevent_download, :boolean, default: false
     field :prevent_culling, :boolean, default: false
     field :culled_at, :utc_datetime
