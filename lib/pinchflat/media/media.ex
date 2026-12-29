@@ -111,8 +111,6 @@ defmodule Pinchflat.Media do
   Returns boolean()
   """
   def pending_download?(%MediaItem{} = media_item) do
-    media_item = Repo.preload(media_item, source: :media_profile)
-
     MediaQuery.new()
     |> MediaQuery.require_assoc(:media_profile)
     |> where(^dynamic([m, s, mp], m.id == ^media_item.id and ^MediaQuery.pending()))
