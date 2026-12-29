@@ -39,11 +39,25 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     into = if action_name == :download, do: %Progress{}, else: ""
 
     with_output_file(addl_opts[:output_filepath], fn output_filepath ->
-      run_to_file(url, command_opts, output_template, addl_opts, output_filepath, into)
+      run_to_file(url, action_name, command_opts, output_template, addl_opts, output_filepath, into)
     end)
   end
 
-  defp run_to_file(url, command_opts, output_template, addl_opts, output_filepath, into) do
+  @doc false
+  def pool_and_priority(action_name, addl_opts \\ []) do
+    cond do
+      action_name in [:download, :get_downloadable_status, :download_thumbnail] ->
+        {:download, :normal}
+
+      action_name == :get_source_details and Keyword.get(addl_opts, :skip_sleep_interval, false) ->
+        {:background, :high}
+
+      true ->
+        {:background, :normal}
+    end
+  end
+
+  defp run_to_file(url, action_name, command_opts, output_template, addl_opts, output_filepath, into) do
     print_to_file_opts = [{:print_to_file, output_template}, output_filepath]
     settings = Settings.record()
 
@@ -53,8 +67,9 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     # These must stay in exactly this order, hence why I'm giving it its own variable.
     all_opts = command_opts ++ print_to_file_opts ++ user_configured_opts ++ global_options()
     formatted_command_opts = [url] ++ CliUtils.parse_options(all_opts)
+    {pool, priority} = pool_and_priority(action_name, addl_opts)
 
-    case CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, stderr_to_stdout: true, into: into) do
+    case run_command(pool, priority, formatted_command_opts, stderr_to_stdout: true, into: into) do
       # yt-dlp exit codes:
       #   0 = Everything is successful
       #   100 = yt-dlp must restart for update to complete
@@ -98,15 +113,17 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   """
   @impl YtDlpCommandRunner
   def update do
-    command = backend_executable()
-
-    case CliUtils.wrap_cmd(command, ["--update"]) do
+    case run_command(:background, :high, ["--update"], []) do
       {output, 0} ->
         {:ok, String.trim(output)}
 
       {output, _} ->
         {:error, output}
     end
+  end
+
+  defp run_command(pool, priority, args, passthrough_opts) do
+    CliUtils.wrap_cmd(backend_executable(), args, passthrough_opts, yt_dlp_pool: pool, yt_dlp_priority: priority)
   end
 
   defp with_output_file(nil, run) do
