@@ -39,6 +39,25 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpersTest do
   end
 
   describe "index_and_kickoff_downloads/1" do
+    test "still queues pending downloads when the feed is empty", %{source: source} do
+      pending = media_item_fixture(source_id: source.id, media_filepath: nil)
+      expect(HTTPClientMock, :get, fn _ -> {:ok, "<feed/>"} end)
+
+      assert [] = FastIndexingHelpers.index_and_kickoff_downloads(source)
+      assert [worker] = all_enqueued(worker: MediaDownloadWorker)
+      assert worker.args["id"] == pending.id
+      assert worker.priority == 1
+    end
+
+    test "indexes IDs already seen on another source", %{source: source} do
+      media_item_fixture(media_id: "video1")
+      expect(HTTPClientMock, :get, fn _ -> {:ok, "<yt:videoId>video1</yt:videoId>"} end)
+
+      assert [item] = FastIndexingHelpers.index_and_kickoff_downloads(source)
+      assert item.media_id == "video1"
+      assert item.source_id == source.id
+    end
+
     test "enqueues a worker for each new media_id in the source's RSS feed", %{source: source} do
       expect(HTTPClientMock, :get, fn _url -> {:ok, "<yt:videoId>test_1</yt:videoId>"} end)
 

@@ -48,15 +48,32 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorker do
   def perform(%Oban.Job{args: %{"id" => source_id}}) do
     source = Repo.preload(Sources.get_source!(source_id), [:metadata, :media_profile])
 
-    with {:ok, %{filepath: path}} when is_binary(path) and path != "" <- fetch_source_details(source),
-         {:ok, metadata} when is_map(metadata) <- fetch_metadata_for_source(source) do
-      store_metadata(source, path, metadata)
-    else
+    case fetch_source_details(source) do
+      {:ok, %{filepath: path}} when is_binary(path) and path != "" -> fetch_and_store_metadata(source, path)
       _ -> {:error, :source_metadata_unavailable}
     end
   rescue
     Ecto.NoResultsError -> Logger.info("#{__MODULE__} discarded: source #{source_id} not found")
     Ecto.StaleEntryError -> Logger.info("#{__MODULE__} discarded: source #{source_id} stale")
+  end
+
+  defp fetch_and_store_metadata(source, path) do
+    root = Application.fetch_env!(:pinchflat, :tmpfile_directory)
+    directory = Path.join(root, StringUtils.random_string())
+    File.mkdir_p!(root)
+    File.mkdir!(directory)
+
+    try do
+      case fetch_metadata_for_source(source, directory) do
+        {:ok, metadata} when is_map(metadata) -> store_metadata(source, path, metadata)
+        _ -> {:error, :source_metadata_unavailable}
+      end
+    after
+      case File.rm_rf(directory) do
+        {:ok, _} -> :ok
+        {:error, reason, file} -> Logger.warning("Could not remove #{file}: #{inspect(reason)}")
+      end
+    end
   end
 
   defp store_metadata(source, path, source_metadata) do
@@ -118,8 +135,8 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorker do
     end
   end
 
-  defp fetch_metadata_for_source(source) do
-    tmp_output_path = "#{tmp_directory()}/#{StringUtils.random_string(16)}/source_image.%(ext)S"
+  defp fetch_metadata_for_source(source, directory) do
+    tmp_output_path = Path.join(directory, "source_image.%(ext)S")
     base_opts = [convert_thumbnails: "jpg", output: tmp_output_path]
     should_use_cookies = Sources.use_cookies?(source, :metadata)
 
@@ -131,9 +148,5 @@ defmodule Pinchflat.Metadata.SourceMetadataStorageWorker do
       end
 
     MediaCollection.get_source_metadata(source.original_url, opts, use_cookies: should_use_cookies)
-  end
-
-  defp tmp_directory do
-    Application.get_env(:pinchflat, :tmpfile_directory)
   end
 end

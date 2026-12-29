@@ -65,7 +65,7 @@ defmodule Pinchflat.Lifecycle.UserScripts.CommandRunner do
     if FilesystemUtils.exists_and_nonempty?(filepath) do
       {:ok, filepath}
     else
-      Logger.info("User scripts lifecyle file either not present or is empty. Skipping.")
+      Logger.debug("Skipping the missing or empty lifecycle script.")
 
       {:ok, :no_executable}
     end
