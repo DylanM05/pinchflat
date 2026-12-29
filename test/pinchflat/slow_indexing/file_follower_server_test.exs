@@ -37,6 +37,23 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServerTest do
     end
   end
 
+  test "replays from a partial line even after reading more data", %{pid: pid, tmpfile: path} do
+    File.write!(path, "first\r\npart")
+    parent = self()
+
+    FileFollowerServer.watch_file(pid, path, fn line ->
+      send(parent, {:line, line})
+      :ok
+    end)
+
+    assert_receive {:line, "part"}
+    File.write!(path, "ial\nlast\n", [:append])
+    assert_receive {:line, "last\n"}, 500
+    offset = FileFollowerServer.finish(pid)
+    assert Enum.to_list(File.stream!(path, :line, read_offset: offset)) == ["partial\n", "last\n"]
+    assert FileFollowerServer.finish(pid) == 0
+  end
+
   describe "stop" do
     test "stops the watcher", %{pid: pid, tmpfile: tmpfile} do
       handler = fn _line -> :noop end
