@@ -301,6 +301,107 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
     end
   end
 
+  describe "embedded artwork without external thumbnails" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: dir} do
+      extras = Application.fetch_env!(:pinchflat, :extras_directory)
+      Application.put_env(:pinchflat, :extras_directory, dir)
+      on_exit(fn -> Application.put_env(:pinchflat, :extras_directory, extras) end)
+
+      profile = media_profile_fixture(embed_thumbnail: true, download_thumbnail: false)
+      source = source_fixture(media_profile_id: profile.id, cookie_behaviour: :when_needed)
+      item = media_item_fixture(source_id: source.id, media_filepath: nil)
+      expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, _, _ -> {:ok, "{}"} end)
+      %{item: item}
+    end
+
+    test "copies only attached artwork after the download succeeds", %{item: item, tmp_dir: dir} do
+      path = audio_with_cover(dir)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
+        assert :embed_thumbnail in options
+        refute :write_thumbnail in options
+        refute Enum.any?(options, &match?({:config_locations, _}, &1))
+        {:ok, embedded_metadata(path)}
+      end)
+
+      assert {:ok, saved} = MediaDownloader.download_for_media_item(item)
+      assert is_nil(saved.thumbnail_filepath)
+      assert File.read!(saved.metadata.thumbnail_filepath) == File.read!(thumbnail_filepath_fixture())
+      assert File.ls!(dir) == ["audio.mp3"]
+    end
+
+    test "unavailable scratch space falls back after the media succeeds", %{item: item} do
+      root = Application.fetch_env!(:pinchflat, :tmpfile_directory)
+      on_exit(fn -> Application.put_env(:pinchflat, :tmpfile_directory, root) end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
+        refute :write_thumbnail in options
+        Application.put_env(:pinchflat, :tmpfile_directory, media_filepath_fixture())
+        {:ok, embedded_metadata(media_filepath_fixture())}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, _ -> {:ok, ""} end)
+      assert {:ok, _} = MediaDownloader.download_for_media_item(item)
+    end
+
+    test "a video frame cannot stand in for missing artwork on cookie retry", %{item: item, tmp_dir: dir} do
+      video = Path.join(dir, "video.mkv")
+      assert {_, 0} = System.cmd("ffmpeg", ["-v", "error", "-i", thumbnail_filepath_fixture(), "-c:v", "copy", video])
+      path = Pinchflat.YtDlp.Cookies.path()
+      File.write!(path, ".youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tfixture\n")
+      on_exit(fn -> File.rm(path) end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, _, _, _ ->
+        {:error, "Sign in to confirm you're not a bot", 1}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, _, _, _ ->
+        {:ok, embedded_metadata(video)}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, [use_cookies: true] -> {:ok, ""} end)
+      assert {:ok, _} = MediaDownloader.download_for_media_item(item)
+    end
+
+    test "respects a custom thumbnail configuration", %{item: item, tmp_dir: dir} do
+      audio = audio_with_cover(dir)
+      root = Application.fetch_env!(:pinchflat, :extras_directory)
+      path = Path.join([root, "yt-dlp-configs", "media-item-#{item.id}-config.txt"])
+      Pinchflat.Utils.FilesystemUtils.write_p!(path, "--no-write-thumbnail")
+      on_exit(fn -> File.rm(path) end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
+        refute :write_thumbnail in options
+        assert {:config_locations, path} in options
+        {:ok, embedded_metadata(audio)}
+      end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, _ -> {:ok, ""} end)
+      assert {:ok, _} = MediaDownloader.download_for_media_item(item)
+    end
+  end
+
+  defp audio_with_cover(dir) do
+    path = Path.join(dir, "audio.mp3")
+
+    args =
+      ~w(-v error -f lavfi -i anullsrc -i) ++
+        [thumbnail_filepath_fixture()] ++
+        ~w(-map 0:a -map 1:v -t 0.1 -c:v copy -disposition:v attached_pic) ++ [path]
+
+    assert {_, 0} = System.cmd("ffmpeg", args)
+    path
+  end
+
+  defp embedded_metadata(path) do
+    render_metadata(:media_metadata)
+    |> Jason.decode!()
+    |> Map.merge(%{"__real_download" => true, "filepath" => path})
+    |> Jason.encode!()
+  end
+
   describe "download_for_media_item/3 when testing cookie retries" do
     setup do
       path = Pinchflat.YtDlp.Cookies.path()
