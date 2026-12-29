@@ -27,6 +27,77 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
   end
 
   describe "kickoff_with_task/2" do
+    test "checks every active state even when the job has no task", %{media_item: item} do
+      changeset = MediaDownloadWorker.new(%{id: item.id})
+      states = [:available, :scheduled, :retryable, :executing]
+      assert changeset.changes.unique.states == states
+      {:ok, job} = Oban.insert(changeset)
+
+      for state <- states do
+        Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id), set: [state: to_string(state)])
+        assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item, %{repair: true})
+      end
+
+      assert [] = Pinchflat.Tasks.list_tasks_for(item)
+      :ok = Oban.cancel_job(job.id)
+      assert {:ok, task} = MediaDownloadWorker.kickoff_with_task(item, %{}, schedule_in: 60)
+      assert Repo.get!(Oban.Job, task.job_id).state == "scheduled"
+    end
+
+    test "matches Oban Lite for legacy job arguments", %{media_item: item} do
+      id = item.id
+
+      for args <- [
+            ~s({"id":#{id}.0}),
+            ~s({"id":"#{id}"}),
+            "{}",
+            ~s({"id":null}),
+            ~s({"id":#{id},"id":0}),
+            ~s({"id":0,"id":#{id}})
+          ] do
+        {:ok, job} = Oban.insert(MediaDownloadWorker.new(%{id: id}))
+        Repo.query!("UPDATE oban_jobs SET args = ? WHERE id = ?", [args, job.id])
+        {:ok, reference} = Oban.insert(MediaDownloadWorker.new(%{id: id}))
+        unless reference.conflict?, do: Repo.delete!(reference)
+
+        if reference.conflict? do
+          assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item)
+        else
+          assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(item)
+        end
+
+        Repo.delete_all(Oban.Job)
+      end
+    end
+
+    test "defers to Oban when another key also converts to id", %{media_item: item} do
+      other = media_item_fixture()
+      assert {:ok, _} = Oban.insert(MediaDownloadWorker.new(%{id: other.id}))
+
+      for key <- ["id", ~c"id"] do
+        args = %{key => other.id, id: item.id}
+        assert {:ok, %{conflict?: true}} = Oban.insert(MediaDownloadWorker.new(args))
+        assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item, %{key => other.id})
+      end
+
+      assert [] = Pinchflat.Tasks.list_tasks_for(item)
+    end
+
+    test "leaves IDs outside SQLite's integer range to Oban", %{media_item: item} do
+      for id <- [-9_223_372_036_854_775_809, 9_223_372_036_854_775_808] do
+        args = %{id: id}
+        assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(item, args)
+        assert {:ok, %{conflict?: true}} = Oban.insert(MediaDownloadWorker.new(args))
+        assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item, args)
+      end
+    end
+
+    test "leaves custom uniqueness rules to Oban", %{media_item: item} do
+      opts = [unique: [fields: [:worker]]]
+      assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(item, %{}, opts)
+      assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(media_item_fixture(), %{}, opts)
+    end
+
     test "a duplicate leaves the enclosing transaction usable", %{media_item: item} do
       assert {:ok, :done} =
                Repo.transaction(fn ->

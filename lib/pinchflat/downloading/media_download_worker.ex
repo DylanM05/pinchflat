@@ -8,6 +8,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
     tags: ["media_item", "media_fetching", "show_in_dashboard"]
 
   require Logger
+  import Ecto.Query, only: [from: 2]
 
   alias __MODULE__
   alias Pinchflat.Tasks
@@ -27,10 +28,13 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   """
   def kickoff_with_task(media_item, job_args \\ %{}, job_opts \\ []) do
     job = MediaDownloadWorker.new(Map.merge(%{id: media_item.id}, job_args), job_opts)
+    nested = Repo.in_transaction?()
 
     # Oban Lite checks uniqueness before inserting. Reserve the SQLite writer
     # before that lookup and commit the job and its dashboard task together.
     enqueue = fn ->
+      job = if nested, do: job, else: skip_unique_check_on_miss(job)
+
       case Tasks.create_job_with_task(job, media_item) do
         {:ok, task} -> task
         {:error, :duplicate_job} -> :duplicate_job
@@ -43,6 +47,41 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
       {:ok, :duplicate_job} -> {:error, :duplicate_job}
       result -> result
     end
+  end
+
+  # Lite's keyed JSON lookup scans the queue. Only bypass it when the index
+  # rules out a conflict under our writer lock. Oban still resolves every hit.
+  @download_unique %{
+    fields: [:args, :queue, :worker],
+    keys: [:id],
+    period: :infinity,
+    states: [:available, :scheduled, :retryable, :executing],
+    timestamp: :inserted_at
+  }
+
+  defp skip_unique_check_on_miss(%{valid?: true, changes: changes} = job) do
+    with %{unique: @download_unique, args: %{id: id} = args, worker: worker, queue: queue} <- changes,
+         true <- id in -9_223_372_036_854_775_808..9_223_372_036_854_775_807,
+         true <- Enum.all?(Map.keys(args), &is_atom/1),
+         false <- Map.has_key?(changes, :replace),
+         false <- active_candidate?(id, worker, queue) do
+      Ecto.Changeset.delete_change(job, :unique)
+    else
+      _ -> job
+    end
+  end
+
+  defp skip_unique_check_on_miss(job), do: job
+
+  defp active_candidate?(id, worker, queue) do
+    # SQLite needs the literal predicate to use the partial index.
+    query =
+      from j in Oban.Job,
+        where: j.worker == ^worker and j.queue == ^queue,
+        where: fragment("? IN ('available','scheduled','retryable','executing')", j.state),
+        where: fragment("json_extract(?, '$.id') = ?", j.args, ^id)
+
+    Repo.exists?(query)
   end
 
   @doc """
