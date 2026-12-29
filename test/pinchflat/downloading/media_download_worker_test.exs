@@ -70,6 +70,19 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
       end
     end
 
+    test "defers to Oban when another key also converts to id", %{media_item: item} do
+      other = media_item_fixture()
+      assert {:ok, _} = Oban.insert(MediaDownloadWorker.new(%{id: other.id}))
+
+      for key <- ["id", ~c"id"] do
+        args = %{key => other.id, id: item.id}
+        assert {:ok, %{conflict?: true}} = Oban.insert(MediaDownloadWorker.new(args))
+        assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item, %{key => other.id})
+      end
+
+      assert [] = Pinchflat.Tasks.list_tasks_for(item)
+    end
+
     test "leaves IDs outside SQLite's integer range to Oban", %{media_item: item} do
       for id <- [-9_223_372_036_854_775_809, 9_223_372_036_854_775_808] do
         args = %{id: id}
