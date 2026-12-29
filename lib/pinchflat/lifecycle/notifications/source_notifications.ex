@@ -9,21 +9,27 @@ defmodule Pinchflat.Lifecycle.Notifications.SourceNotifications do
 
   alias Pinchflat.Repo
 
+  def enabled?(servers, source), do: source.download_media and servers not in [nil, "", []]
+
   @doc """
-  Wraps a function that may change the number of pending  or downloaded
+  Wraps a function that may change the number of pending or downloaded
   media items for a source, sending an apprise notification if
   the count changes.
 
   Returns the return value of the provided function
   """
   def wrap_new_media_notification(servers, source, func) do
-    before_count = relevant_media_item_count(source)
-    retval = func.()
-    after_count = relevant_media_item_count(source)
+    if enabled?(servers, source) do
+      before_count = relevant_media_item_count(source)
+      retval = func.()
+      after_count = relevant_media_item_count(source)
 
-    send_new_media_notification(servers, source, after_count - before_count)
+      send_new_media_notification(servers, source, after_count - before_count)
 
-    retval
+      retval
+    else
+      func.()
+    end
   end
 
   @doc """
@@ -54,11 +60,7 @@ defmodule Pinchflat.Lifecycle.Notifications.SourceNotifications do
   end
 
   defp relevant_media_item_count(source) do
-    if source.download_media do
-      pending_media_item_count(source) + downloaded_media_item_count(source)
-    else
-      0
-    end
+    pending_media_item_count(source) + downloaded_media_item_count(source)
   end
 
   defp pending_media_item_count(source) do

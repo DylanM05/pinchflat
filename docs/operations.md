@@ -30,6 +30,7 @@ You dont need to set any of these to get started. The paths are inside the conta
 | `TEMP_DOWNLOAD_PATH`        | Unset                           | Absolute path for temporary downloads. Mount a writable local directory separately from `/downloads`. |
 | `DATABASE_PATH`             | `/config/db/pinchflat.db`       | SQLite database file.                                                                                 |
 | `DATABASE_POOL_SIZE`        | `5`                             | SQLite connections, from 1 to 5. Fewer connections can reduce contention.                             |
+| `DATABASE_CACHE_SIZE_KIB`   | `64000`                         | SQLite page cache target per connection in KiB. Use a positive whole number.                          |
 | `DATABASE_TIMEOUT_MS`       | `15000`                         | Operation timeout in milliseconds. SQLite lock waits are separate.                                    |
 | `JOURNAL_MODE`              | `wal`                           | SQLite journal mode. Back up the database before changing it.                                         |
 | `ENABLE_RESOURCE_LOG`       | Unset                           | Set to `true` to [record resource usage](#resource-usage).                                            |
@@ -65,6 +66,8 @@ docker compose start pinchflat
 If there are free pages, the tool creates and verifies a `.bak` next to the database before compacting it. Check the result before moving the backup off the volume.
 
 ## Resource usage
+
+If you're short on RAM, try `DATABASE_CACHE_SIZE_KIB=16000` and recreate the container. SQLite fills each connection's cache as needed. A smaller cache can mean more disk reads, so check how long your scans take. Remove the setting to go back to the default.
 
 If youre trying to figure out why memory usage keeps climbing, set `ENABLE_RESOURCE_LOG=true` and recreate the container. It takes a sample on startup and every five minutes, even when nothing is downloading. It stops at 2,305 samples or 8 MiB. Restarting the container doesnt reset either limit.
 
