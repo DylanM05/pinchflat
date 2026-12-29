@@ -51,9 +51,18 @@ Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up
 
 ## Limiting yt-dlp
 
-If downloads and scans running together use too much RAM, try `YT_DLP_MAX_CONCURRENT=2`. That lets Pinchflat+ run two yt-dlp commands at a time across all queues. The per-queue setting still applies.
+If downloads and scans running together use too much RAM, try limiting yt-dlp to two commands at a time. Add this under the `pinchflat` service in your Compose file. If you already have an `environment` section, just add the setting there.
 
-Scans, login checks and updates may have to wait for a download to finish. The 30 seconds for a login check includes time spent waiting. Version checks don't count. Leave this unset to keep the usual behaviour.
+```yaml
+environment:
+  YT_DLP_MAX_CONCURRENT: '2'
+```
+
+Run `docker compose up -d pinchflat` to apply it. With one download running, a scan can use the other slot. With two downloads running, the scan waits. `YT_DLP_WORKER_CONCURRENCY` still sets the number of workers in each queue.
+
+Updates and login checks share those slots too. The 30 seconds for a login check includes time spent waiting, so if the result is inconclusive, try again when the queue is quiet. Version checks don't count.
+
+To remove the shared limit, delete `YT_DLP_MAX_CONCURRENT` and run `docker compose up -d pinchflat` again.
 
 ## SQLite maintenance
 

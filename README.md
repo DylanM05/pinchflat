@@ -36,6 +36,8 @@ docker compose up -d
 
 Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres no login by default, so this example only listens on localhost. If youre running it on a separate server, see [remote access](docs/operations.md#remote-access).
 
+If you're running low on RAM, you can [limit how many yt-dlp commands run at once](docs/operations.md#limiting-yt-dlp) or [reduce SQLite's cache size](docs/operations.md#resource-usage).
+
 ## Adding your first channel
 
 1. Go to Media Profiles and create a Media Profile. This is where you pick the quality, audio, subtitles and file names.
