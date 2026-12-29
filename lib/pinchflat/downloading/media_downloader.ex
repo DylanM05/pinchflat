@@ -99,14 +99,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     opts = Keyword.put(override_opts, :staging_directory, directory)
     {:ok, options} = DownloadOptionBuilder.build(media_with_preloads, opts)
 
-    EmbeddedThumbnail.with_directory(options, opts[:repair], fn thumbnail_dir ->
-      opts = Keyword.put(opts, :thumbnail_dir, thumbnail_dir)
-      {result, use_cookies} = download_with_options(media_with_preloads, output_filepath, opts, options)
-      handle_download(result, media_with_preloads, output_filepath, opts, use_cookies)
-    end)
-  end
+    {result, use_cookies} = download_with_options(media_with_preloads, output_filepath, opts, options)
 
-  defp handle_download(result, media_with_preloads, output_filepath, opts, use_cookies) do
     case result do
       {:ok, :members_only} ->
         {:skipped, :members_only}
@@ -116,7 +110,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
           update_sidecars(media_with_preloads, parsed_json)
         else
           metadata = StagedDownload.publish!(parsed_json, opts)
-          thumbnail = EmbeddedThumbnail.path(opts[:thumbnail_dir], use_cookies)
+          thumbnail = EmbeddedThumbnail.source(parsed_json, options)
           update_media_item_from_parsed_json(media_with_preloads, metadata, use_cookies, thumbnail)
         end
 
@@ -196,7 +190,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   defp put_internal_metadata(attrs, media, parsed_json, use_cookies, embedded_thumbnail) do
     thumbnail =
       MetadataFileHelpers.copy_thumbnail_for(media, attrs.thumbnail_filepath) ||
-        MetadataFileHelpers.copy_thumbnail_for(media, embedded_thumbnail) ||
+        EmbeddedThumbnail.copy_for(media, embedded_thumbnail) ||
         MetadataFileHelpers.download_and_store_thumbnail_for(media, use_cookies) ||
         (media.metadata && media.metadata.thumbnail_filepath)
 
@@ -242,9 +236,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
             if override_opts[:repair] do
               sidecar_options(options, item_with_preloads.media_filepath)
             else
-              options
-              |> StagedDownload.output_options(override_opts[:staging_directory])
-              |> EmbeddedThumbnail.output_options(override_opts[:thumbnail_dir], cookies)
+              StagedDownload.output_options(options, override_opts[:staging_directory])
             end
 
           YtDlpMedia.download(url, options, output_filepath: output_filepath, use_cookies: cookies)

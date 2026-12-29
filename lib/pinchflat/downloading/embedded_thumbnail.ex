@@ -1,44 +1,47 @@
 defmodule Pinchflat.Downloading.EmbeddedThumbnail do
   @moduledoc false
 
-  # Embedding already downloads and converts the image. Keep it just long
-  # enough to populate the metadata cache, outside the published files.
-  def with_directory(options, repair, run) do
-    if !repair and :embed_thumbnail in options and :write_thumbnail not in options and
-         not Enum.any?(options, &match?({:config_locations, _}, &1)) do
-      with_private_output(run)
-    else
-      run.(nil)
+  alias Pinchflat.Metadata.MetadataFileHelpers
+
+  # Use only the successful attempt's own file, including when staged.
+  def source(%{"__real_download" => true, "filepath" => path}, options) when is_binary(path) do
+    if :embed_thumbnail in options and :write_thumbnail not in options and
+         not Enum.any?(options, &match?({:config_locations, _}, &1)) and
+         no_implicit_config?(Application.fetch_env!(:pinchflat, :tmpfile_directory)) do
+      path
     end
   end
 
-  defp with_private_output(run) do
+  def source(_, _), do: nil
+
+  def copy_for(_media, nil), do: nil
+
+  def copy_for(media, path) do
     root = Application.fetch_env!(:pinchflat, :tmpfile_directory)
     directory = Path.join(root, Ecto.UUID.generate())
 
-    if no_implicit_config?(root) and File.mkdir(directory) == :ok do
+    if File.regular?(path) and File.mkdir(directory) == :ok do
       try do
-        run.(directory)
+        output = Path.join(directory, "cover.jpg")
+        if extract(path, output), do: MetadataFileHelpers.copy_thumbnail_for(media, output)
       after
         File.rm_rf(directory)
       end
-    else
-      run.(nil)
     end
   end
 
-  def output_options(options, nil, _cookies), do: options
+  # Select video streams, then exclude ordinary video. Copy the attached
+  # picture without decoding or encoding frames. Failure just skips reuse.
+  defp extract(path, output) do
+    input =
+      ~w(-nostdin -loglevel quiet -protocol_whitelist file -format_whitelist mov,mp4,m4a,3gp,3g2,mj2,mp3,matroska,webm,flac,ogg)
 
-  def output_options(options, directory, cookies) do
-    stem = String.replace(stem(directory, cookies), "%", "%%")
-    options ++ [:write_thumbnail, output: "thumbnail:#{stem}.%(ext)s"]
+    copy = ~w(-map 0:v -map -0:V? -c copy -frames:v 1 -f image2 -update 1 -n)
+    args = ~w(-k 1s 5s ffmpeg) ++ input ++ ["-i", path] ++ copy ++ [output]
+    match?({_, 0}, System.cmd("timeout", args, stderr_to_stdout: true))
+  rescue
+    _ in [ArgumentError, ErlangError] -> false
   end
-
-  def path(nil, _cookies), do: nil
-  def path(directory, cookies), do: stem(directory, cookies) <> ".jpg"
-
-  # Never pick up a partial image from the anonymous attempt on a cookie retry.
-  defp stem(directory, cookies), do: Path.join(directory, if(cookies, do: "authenticated", else: "anonymous"))
 
   defp no_implicit_config?(root) do
     home = System.get_env("HOME") || System.user_home()

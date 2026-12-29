@@ -310,51 +310,54 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
       %{item: item}
     end
 
-    test "keeps the embedded JPEG in the cache only", %{item: item} do
+    @tag :tmp_dir
+    test "copies only attached artwork after the download succeeds", %{item: item, tmp_dir: dir} do
+      path = Path.join(dir, "audio.mp3")
+
+      args =
+        ~w(-v error -f lavfi -i anullsrc -i) ++
+          [thumbnail_filepath_fixture()] ++
+          ~w(-map 0:a -map 1:v -t 0.1 -c:v copy -disposition:v attached_pic) ++ [path]
+
+      assert {_, 0} = System.cmd("ffmpeg", args)
+
       expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
         assert :embed_thumbnail in options
-        assert :write_thumbnail in options
-        path = private_jpeg(options)
-        File.cp!(thumbnail_filepath_fixture(), path)
-        send(self(), {:scratch, Path.dirname(path)})
-        {:ok, render_metadata(:media_metadata)}
+        refute :write_thumbnail in options
+        {:ok, embedded_metadata(path)}
       end)
 
       assert {:ok, saved} = MediaDownloader.download_for_media_item(item)
-      assert_received {:scratch, directory}
-      refute File.exists?(directory)
       assert is_nil(saved.thumbnail_filepath)
       assert File.read!(saved.metadata.thumbnail_filepath) == File.read!(thumbnail_filepath_fixture())
+      assert File.ls!(dir) == ["audio.mp3"]
     end
 
-    test "cleans up after a failed download", %{item: item} do
+    test "unavailable scratch space falls back after the media succeeds", %{item: item} do
+      root = Application.fetch_env!(:pinchflat, :tmpfile_directory)
+      on_exit(fn -> Application.put_env(:pinchflat, :tmpfile_directory, root) end)
+
       expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
-        path = private_jpeg(options)
-        File.write!(path, "partial")
-        send(self(), {:scratch, Path.dirname(path)})
-        {:error, "failed", 1}
+        refute :write_thumbnail in options
+        Application.put_env(:pinchflat, :tmpfile_directory, media_filepath_fixture())
+        {:ok, embedded_metadata(media_filepath_fixture())}
       end)
 
-      assert {:error, :download_failed, _} = MediaDownloader.download_for_media_item(item)
-      assert_received {:scratch, directory}
-      refute File.exists?(directory)
+      expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, _ -> {:ok, ""} end)
+      assert {:ok, _} = MediaDownloader.download_for_media_item(item)
     end
 
-    test "an invalid image on retry falls back with cookies", %{item: item} do
+    test "a video frame cannot stand in for missing artwork on cookie retry", %{item: item} do
       path = Pinchflat.YtDlp.Cookies.path()
       File.write!(path, ".youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tfixture\n")
       on_exit(fn -> File.rm(path) end)
 
-      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
-        File.cp!(thumbnail_filepath_fixture(), private_jpeg(options))
+      expect(YtDlpRunnerMock, :run, fn _, :download, _, _, _ ->
         {:error, "Sign in to confirm you're not a bot", 1}
       end)
 
-      expect(YtDlpRunnerMock, :run, fn _, :download, options, _, _ ->
-        path = private_jpeg(options)
-        refute File.exists?(path)
-        File.write!(path, "invalid image")
-        {:ok, render_metadata(:media_metadata)}
+      expect(YtDlpRunnerMock, :run, fn _, :download, _, _, _ ->
+        {:ok, embedded_metadata(media_filepath_fixture())}
       end)
 
       expect(YtDlpRunnerMock, :run, fn _, :download_thumbnail, _, _, [use_cookies: true] -> {:ok, ""} end)
@@ -377,14 +380,11 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
     end
   end
 
-  defp private_jpeg(options) do
-    "thumbnail:" <> template =
-      Enum.find_value(options, fn
-        {:output, "thumbnail:" <> _ = value} -> value
-        _ -> nil
-      end)
-
-    String.replace_suffix(template, "%(ext)s", "jpg")
+  defp embedded_metadata(path) do
+    render_metadata(:media_metadata)
+    |> Jason.decode!()
+    |> Map.merge(%{"__real_download" => true, "filepath" => path})
+    |> Jason.encode!()
   end
 
   describe "download_for_media_item/3 when testing cookie retries" do
