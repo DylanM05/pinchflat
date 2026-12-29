@@ -39,6 +39,13 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
     GenServer.cast(process, :stop)
   end
 
+  @doc "Stop after the current line and return the saved prefix. A stopped watcher needs full replay."
+  def finish(process) do
+    GenServer.call(process, :finish, :infinity)
+  catch
+    :exit, {reason, _} when reason in [:noproc, :normal] -> {:lines, 0}
+  end
+
   # Server Callbacks
   @impl true
   def init(_opts) do
@@ -56,12 +63,29 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
     state = %{
       io_device: io_device,
       last_activity: DateTime.utc_now(),
-      handler: handler
+      handler: handler,
+      saved_lines: 0,
+      contiguous: true
     }
 
     Process.send(self(), :read_new_lines, [])
 
     {:reply, :ok, state}
+  end
+
+  def handle_call(:finish, _from, state) do
+    # Seeking after each line discards read-ahead. Ask for the position only once,
+    # falling back to the saved line count if the watcher read past a gap.
+    checkpoint =
+      with true <- state.contiguous,
+           {:ok, offset} <- :file.position(state.io_device, :cur) do
+        {:bytes, offset}
+      else
+        _ -> {:lines, state.saved_lines}
+      end
+
+    :file.close(state.io_device)
+    {:stop, :normal, checkpoint, state}
   end
 
   @impl true
@@ -99,7 +123,15 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
     # before trying again.
     case :file.read_line(io_device) do
       {:ok, line} ->
-        state.handler.(line)
+        result = state.handler.(line)
+
+        # Only skip a contiguous prefix of complete, successfully persisted records.
+        state =
+          if state.contiguous && result == :ok && String.ends_with?(line, "\n") do
+            %{state | saved_lines: state.saved_lines + 1}
+          else
+            %{state | contiguous: false}
+          end
 
         Process.send(self(), :read_new_lines, [])
 
@@ -113,9 +145,8 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
 
       {:error, reason} ->
         Logger.error("Error reading file: #{reason}")
-        stop(self())
-
-        {:noreply, state}
+        :file.close(io_device)
+        {:stop, :normal, state}
     end
   end
 end

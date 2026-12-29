@@ -37,6 +37,56 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServerTest do
     end
   end
 
+  test "replays from a partial line even after reading more data", %{pid: pid, tmpfile: path} do
+    File.write!(path, "first\r\npart")
+    parent = self()
+
+    FileFollowerServer.watch_file(pid, path, fn line ->
+      send(parent, {:line, line})
+      :ok
+    end)
+
+    assert_receive {:line, "part"}
+    File.write!(path, "ial\nlast\n", [:append])
+    assert_receive {:line, "last\n"}, 500
+    assert FileFollowerServer.finish(pid) == {:lines, 1}
+    assert FileFollowerServer.finish(pid) == {:lines, 0}
+  end
+
+  test "returns the byte position after complete CRLF records", %{pid: pid, tmpfile: path} do
+    File.write!(path, "first\r\nlast\r\n")
+    parent = self()
+
+    FileFollowerServer.watch_file(pid, path, fn line ->
+      send(parent, {:line, line})
+      :ok
+    end)
+
+    assert_receive {:line, "last\n"}
+    assert FileFollowerServer.finish(pid) == {:bytes, File.stat!(path).size}
+  end
+
+  test "stops the saved prefix at the first rejected record", %{pid: pid, tmpfile: path} do
+    File.write!(path, "first\nfailed\nlast\n")
+    parent = self()
+
+    FileFollowerServer.watch_file(pid, path, fn line ->
+      send(parent, {:line, line})
+      if line == "failed\n", do: :error, else: :ok
+    end)
+
+    assert_receive {:line, "last\n"}
+    assert FileFollowerServer.finish(pid) == {:lines, 1}
+  end
+
+  test "stops before a queued finish can use the position of a failed read", %{tmpfile: path} do
+    {:ok, file} = :file.open(path, [:raw, :write, :binary])
+    :ok = :file.write(file, "unsaved")
+    state = %{io_device: file, last_activity: DateTime.utc_now()}
+
+    assert {:stop, :normal, _} = FileFollowerServer.handle_info(:read_new_lines, state)
+  end
+
   describe "stop" do
     test "stops the watcher", %{pid: pid, tmpfile: tmpfile} do
       handler = fn _line -> :noop end

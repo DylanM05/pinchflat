@@ -169,6 +169,28 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpersTest do
       :ok
     end
 
+    test "worker replay leaves records already persisted by the watcher alone", %{source: source} do
+      expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes_for_collection, _, _, opts ->
+        path = opts[:output_filepath]
+        [first | rest] = String.split(source_attributes_return_fixture(), "\n")
+        File.write!(path, first <> "\n")
+
+        item =
+          Enum.find_value(1..100, fn _ ->
+            Process.sleep(10)
+            Repo.get_by(MediaItem, source_id: source.id, media_id: "video1")
+          end)
+
+        Repo.update!(change(item, title: "Updated since indexing"))
+        File.write!(path, Enum.join(rest, "\n"), [:append])
+        {:ok, File.stream!(path)}
+      end)
+
+      assert :ok = SlowIndexingHelpers.index_and_enqueue_download_for_media_items(source, collect_results: false)
+      assert Repo.get_by!(MediaItem, media_id: "video1").title == "Updated since indexing"
+      assert length(all_enqueued(worker: MediaDownloadWorker)) == 3
+    end
+
     test "worker mode replays the file, skips bad lines and releases it", %{source: source} do
       expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes_for_collection, _, _, opts ->
         assert opts[:stream_output]

@@ -18,6 +18,7 @@ defmodule Pinchflat.YtDlp.MediaCollection do
     - :file_listener_handler - a function that will be called with the path to the
       file that will be written to when yt-dlp is done. This is useful for
       setting up a file watcher to know when the file is ready to be read.
+    - :checkpoint - callback returning the prefix already persisted by the live watcher, in bytes or lines.
     - :stream_to - a caller-owned output path. Return a lazy stream of records backed by that file.
     - :use_cookies - whether or not to use user-provided cookies when fetching the media details
 
@@ -40,13 +41,22 @@ defmodule Pinchflat.YtDlp.MediaCollection do
       if file_listener_handler, do: file_listener_handler.(output_filepath)
 
       with {:ok, output} <- backend_runner().run(url, action, all_command_opts, output_template, runner_opts) do
-        records = stream_media_attributes(output)
+        records = output |> resume_stream(addl_opts[:checkpoint]) |> stream_media_attributes()
         {:ok, if(stream_path, do: records, else: Enum.to_list(records))}
       end
     after
       unless stream_path, do: File.rm(output_filepath)
     end
   end
+
+  defp resume_stream(%File.Stream{} = stream, checkpoint) when is_function(checkpoint, 0) do
+    case checkpoint.() do
+      {:bytes, offset} -> File.stream!(stream.path, :line, read_offset: offset)
+      {:lines, count} -> Stream.drop(stream, count)
+    end
+  end
+
+  defp resume_stream(output, _), do: output
 
   defp stream_media_attributes(output) when is_binary(output) do
     output |> String.splitter("\n", trim: true) |> stream_media_attributes()
