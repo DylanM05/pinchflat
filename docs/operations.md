@@ -40,6 +40,14 @@ If you want any of these three turned off, leave them out entirely. Even `false`
 - `ENABLE_IPV6` binds the app to IPv6.
 - `ENABLE_PROMETHEUS` enables Prometheus metrics.
 
+## Checking your YouTube API key
+
+To see whether Fast Indexing is using your [YouTube API key](https://github.com/DylanM05/pinchflat-plus/wiki/Generating-a-YouTube-API-key), set `LOG_LEVEL=debug`. In Compose, add `LOG_LEVEL: debug` under `environment` for the `pinchflat` service and run `docker compose up -d pinchflat`.
+
+After the next fast scan, run `docker compose logs pinchflat` and look for `Fetching recent media IDs from YouTube API`. If you also see `YouTube API request failed`, check your Google Cloud project and key restrictions.
+
+Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up -d pinchflat` again.
+
 ## SQLite maintenance
 
 Your downloads can go on a network share. Keep the database on a local drive since [SQLite WAL](https://www.sqlite.org/wal.html) doesnt support network filesystems.
