@@ -44,11 +44,14 @@ defmodule Pinchflat.Media do
 
   Returns [%MediaItem{}, ...]
   """
-  def list_upgradeable_media_items do
+  def list_upgradeable_media_items, do: Repo.all(upgradeable_query())
+
+  def stream_upgradeable_media_refs, do: stream_media_refs(upgradeable_query())
+
+  defp upgradeable_query do
     MediaQuery.new()
     |> MediaQuery.require_assoc(:media_profile)
     |> where(^MediaQuery.upgradeable())
-    |> Repo.all()
   end
 
   @doc """

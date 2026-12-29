@@ -82,7 +82,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
   NOTE: unrelated to the MediaQualityUpgradeWorker, which is for redownloading media items for quality upgrades
   or improved sponsorblock segments
 
-  Returns [{:ok, %Task{}} | {:error, any()}]
+  Returns :ok
   """
   def kickoff_redownload_for_existing_media(%Source{} = source) do
     MediaQuery.new()
@@ -96,7 +96,7 @@ defmodule Pinchflat.Downloading.DownloadingHelpers do
           not (^MediaQuery.download_prevented())
       )
     )
-    |> Repo.all()
-    |> Enum.map(&MediaDownloadWorker.kickoff_with_task(&1, %{repair: true}))
+    |> Media.stream_media_refs()
+    |> Enum.each(&MediaDownloadWorker.kickoff_with_task(&1, %{repair: true}))
   end
 end
