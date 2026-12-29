@@ -22,9 +22,9 @@ defmodule Pinchflat.MediaFixtures do
         livestream: false,
         short_form_content: false,
         media_filepath: "/video/#{Faker.File.file_name(:video)}",
-        source_id: SourcesFixtures.source_fixture().id,
         uploaded_at: DateTime.utc_now()
       })
+      |> Map.put_new_lazy(:source_id, fn -> SourcesFixtures.source_fixture().id end)
       |> Pinchflat.Media.create_media_item()
 
     media_item
