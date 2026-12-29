@@ -29,13 +29,18 @@ defmodule Pinchflat.Pages.JobTableLive do
   end
 
   def handle_info(%{topic: "job:state", event: "change"}, socket) do
-    unless socket.assigns[:pending_count], do: Process.send_after(self(), :count, 1_000)
-    {:noreply, assign(socket, tasks: get_tasks(), pending_count: true)}
+    if socket.assigns[:refresh_pending] do
+      {:noreply, socket}
+    else
+      Process.send_after(self(), :refresh, 1_000)
+      {:noreply, assign(socket, refresh_pending: true)}
+    end
   end
 
-  def handle_info(:count, socket) do
+  def handle_info(:refresh, socket) do
     count = Repo.aggregate(RetryBlockedWorker.blocked("all"), :count, :id)
-    {:noreply, socket |> assign(pending_count: false) |> push_event("attention", %{count: count})}
+    socket = assign(socket, tasks: get_tasks(), refresh_pending: false)
+    {:noreply, push_event(socket, "attention", %{count: count})}
   end
 
   defp get_tasks do
