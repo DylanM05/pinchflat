@@ -53,7 +53,8 @@ defmodule Pinchflat.YtDlp.Cookies do
     result =
       if limit = Application.get_env(:pinchflat, :yt_dlp_max_concurrent) do
         wrapper = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
-        args = ["--yt-dlp-slots", to_string(limit), "--login-timeout", "30", "sh", script, path(), executable]
+        jar = Path.absname(path())
+        args = ["--yt-dlp-slots", to_string(limit), "--login-timeout", "30", "sh", script, jar, executable]
         System.cmd(wrapper, args, cd: Application.fetch_env!(:pinchflat, :tmpfile_directory), stderr_to_stdout: true)
       else
         System.cmd("sh", [script, path(), executable], stderr_to_stdout: true)
