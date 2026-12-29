@@ -36,16 +36,17 @@ defmodule Pinchflat.Downloading.StagedDownload do
     end)
   end
 
-  def publish!(metadata, opts) do
+  def publish!(metadata, opts, link \\ &File.ln/2) do
     if directory = opts[:staging_directory] do
       source = Map.fetch!(metadata, "filepath")
       destination = relocate(source, directory, media_dir())
       File.mkdir_p!(Path.dirname(destination))
 
       publish_sidecars(source, destination)
+      preserve = opts[:overwrite_behaviour] == :no_force_overwrites
 
-      unless opts[:overwrite_behaviour] == :no_force_overwrites and File.regular?(destination) do
-        publish_file(source, destination)
+      unless preserve and File.regular?(destination) do
+        publish_file(source, destination, if(preserve, do: link))
       end
 
       final_paths(metadata, directory)
@@ -67,7 +68,7 @@ defmodule Pinchflat.Downloading.StagedDownload do
   end
 
   # Cross-device moves must not expose a partial video under its final name.
-  defp publish_file(source, destination) do
+  defp publish_file(source, destination, link \\ nil) do
     temporary = Path.join(Path.dirname(destination), ".pinchflat-#{Ecto.UUID.generate()}.tmp")
 
     try do
@@ -77,9 +78,42 @@ defmodule Pinchflat.Downloading.StagedDownload do
         raise File.Error, reason: :eio, action: "verify copy", path: destination
       end
 
-      File.rename!(temporary, destination)
+      # Two paths can alias the same file on a share. Serialize just the final
+      # placement in this instance, leaving the large copies concurrent.
+      install = fn ->
+        if link, do: install_once!(temporary, destination, link), else: File.rename!(temporary, destination)
+      end
+
+      :global.trans({__MODULE__, self()}, install, [node()])
     after
       File.rm(temporary)
+    end
+  end
+
+  defp install_once!(temporary, destination, link) do
+    case link.(temporary, destination) do
+      :ok ->
+        :ok
+
+      {:error, :eexist} ->
+        verify_existing!(destination)
+
+      {:error, reason} when reason in [:enotsup, :eopnotsupp, :eperm, :enosys] ->
+        # Shares without hard links rely on the local publication lock.
+        case File.lstat(destination) do
+          {:error, :enoent} -> File.rename!(temporary, destination)
+          {:ok, _} -> verify_existing!(destination)
+          {:error, error} -> raise File.Error, reason: error, action: "check", path: destination
+        end
+
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "publish", path: destination
+    end
+  end
+
+  defp verify_existing!(destination) do
+    unless File.regular?(destination) do
+      raise File.Error, reason: :eexist, action: "publish", path: destination
     end
   end
 

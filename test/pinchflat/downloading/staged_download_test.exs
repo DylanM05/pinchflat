@@ -91,6 +91,65 @@ defmodule Pinchflat.Downloading.StagedDownloadTest do
     end
   end
 
+  test "a video arriving during the copy wins, including on shares without hard links", %{media: media} do
+    for mode <- [:native, :unsupported] do
+      name = "#{mode}.mp4"
+      final = Path.join(media, name)
+
+      link = fn temporary, destination ->
+        assert File.read!(temporary) == "second"
+        File.write!(destination, "first")
+        if mode == :native, do: File.ln(temporary, destination), else: {:error, :enotsup}
+      end
+
+      StagedDownload.with_directory(fn dir ->
+        path = Path.join(dir, name)
+        File.write!(path, "second")
+        opts = [staging_directory: dir, overwrite_behaviour: :no_force_overwrites]
+        assert %{"filepath" => ^final} = StagedDownload.publish!(%{"filepath" => path}, opts, link)
+      end)
+
+      assert File.read!(final) == "first"
+    end
+
+    assert Enum.sort(File.ls!(media)) == ["native.mp4", "unsupported.mp4"]
+  end
+
+  test "competing publishers on a share without hard links keep one complete video", %{media: media} do
+    File.mkdir_p!(Path.join(media, "show"))
+    File.ln_s!("show", Path.join(media, "alias"))
+    final = Path.join(media, "show/video.mp4")
+    parent = self()
+
+    publishers =
+      for payload <- ["show", "alias"] do
+        Task.async(fn ->
+          StagedDownload.with_directory(fn dir ->
+            File.mkdir_p!(Path.join(dir, payload))
+            path = Path.join([dir, payload, "video.mp4"])
+            File.write!(path, payload)
+            opts = [staging_directory: dir, overwrite_behaviour: :no_force_overwrites]
+
+            StagedDownload.publish!(%{"filepath" => path}, opts, fn _, _ ->
+              unless File.exists?(final) do
+                send(parent, {:publishing, payload, self()})
+                assert_receive :proceed, 2_000
+              end
+
+              {:error, :enotsup}
+            end)
+          end)
+        end)
+      end
+
+    assert_receive {:publishing, winner, first}, 1_000
+    refute_receive {:publishing, _, _}
+    send(first, :proceed)
+    for task <- publishers, do: assert(%{"filepath" => _} = Task.await(task))
+    assert File.read!(final) == winner
+    assert File.ls!(Path.dirname(final)) == ["video.mp4"]
+  end
+
   test "a failed rename returns an error and removes temporary files", %{root: root, media: media} do
     File.mkdir_p!(Path.join(media, "test.mp4"))
 
