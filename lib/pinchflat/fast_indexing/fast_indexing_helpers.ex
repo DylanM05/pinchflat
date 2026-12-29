@@ -42,13 +42,9 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpers do
   downloaded_.
   """
   def index_and_kickoff_downloads(%Source{} = source) do
-    # The media_profile is needed to determine the quality options to _then_ determine a more
-    # accurate predicted filepath
-    source = Repo.preload(source, [:media_profile])
-
     {:ok, media_ids} = get_recent_media_ids(source)
-    existing_media_items = list_media_items_by_media_id_for(source, media_ids)
-    new_media_ids = media_ids -- Enum.map(existing_media_items, & &1.media_id)
+    new_media_ids = media_ids -- known_media_ids(source, media_ids)
+    source = if new_media_ids == [], do: source, else: Repo.preload(source, :media_profile)
 
     maybe_new_media_items =
       Enum.map(new_media_ids, fn media_id ->
@@ -81,9 +77,12 @@ defmodule Pinchflat.FastIndexing.FastIndexingHelpers do
     end
   end
 
-  defp list_media_items_by_media_id_for(source, media_ids) do
+  defp known_media_ids(_source, []), do: []
+
+  defp known_media_ids(source, media_ids) do
     MediaQuery.new()
     |> where(^dynamic([mi], ^MediaQuery.for_source(source) and mi.media_id in ^media_ids))
+    |> select([mi], mi.media_id)
     |> Repo.all()
   end
 
