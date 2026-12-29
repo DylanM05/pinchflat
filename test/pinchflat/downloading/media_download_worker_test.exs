@@ -92,8 +92,9 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
         {:ok, Jason.encode!(%{"infojson_filename" => info})}
       end)
 
-      assert [{:ok, task}] = Pinchflat.Downloading.DownloadingHelpers.kickoff_redownload_for_existing_media(item.source)
-      assert :ok = MediaDownloadWorker.perform(Repo.get!(Oban.Job, task.job_id))
+      assert :ok = Pinchflat.Downloading.DownloadingHelpers.kickoff_redownload_for_existing_media(item.source)
+      assert [job] = all_enqueued(worker: MediaDownloadWorker, args: %{id: saved.id, repair: true})
+      assert :ok = MediaDownloadWorker.perform(job)
       updated = Repo.reload!(saved)
       assert updated.metadata_filepath == info
       assert updated.subtitle_filepaths == saved.subtitle_filepaths

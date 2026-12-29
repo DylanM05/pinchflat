@@ -14,6 +14,18 @@ defmodule Pinchflat.Downloading.MediaRetentionWorkerTest do
   end
 
   describe "perform/1" do
+    test "does not skip the next batch as culled items leave the query" do
+      source = source_fixture(retention_period_days: 2)
+
+      items =
+        for n <- 1..251 do
+          media_item_fixture(source_id: source.id, media_id: "old-#{n}", media_downloaded_at: now_minus(3, :days))
+        end
+
+      assert :ok = perform_job(MediaRetentionWorker, %{})
+      assert Enum.all?(Repo.reload!(items), & &1.prevent_download)
+    end
+
     test "sets deleted media to not re-download" do
       {_source, old_media_item, new_media_item} = prepare_records_for_retention_date()
 

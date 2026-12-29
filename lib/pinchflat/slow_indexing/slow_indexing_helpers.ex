@@ -160,6 +160,14 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
           DownloadOptionBuilder.build_quality_options_for(source) ++ archive_opts ++ initial_limit(source)
 
       runner_opts = [stream_to: path, use_cookies: Sources.use_cookies?(source, :indexing)]
+
+      runner_opts =
+        if pid && opts[:collect_results] == false do
+          Keyword.put(runner_opts, :checkpoint, fn -> FileFollowerServer.finish(pid) end)
+        else
+          runner_opts
+        end
+
       MediaCollection.get_media_attributes_for_collection(source.original_url, command_opts, runner_opts)
     after
       if pid, do: FileFollowerServer.stop(pid)
@@ -196,6 +204,7 @@ defmodule Pinchflat.SlowIndexing.SlowIndexingHelpers do
     case Media.create_media_item_from_backend_attrs(source, media_attrs) do
       {:ok, %MediaItem{} = media_item} ->
         DownloadingHelpers.kickoff_download_if_pending(media_item)
+        :ok
 
       {:error, changeset} ->
         changeset
