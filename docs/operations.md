@@ -40,6 +40,12 @@ If you want any of these three turned off, leave them out entirely. Even `false`
 - `ENABLE_IPV6` binds the app to IPv6.
 - `ENABLE_PROMETHEUS` enables Prometheus metrics.
 
+## Thumbnails
+
+If you want the cover art in the file without a separate JPEG next to it, turn on Embed Thumbnail and turn off Download Thumbnail in your media profile. If you want both, leave both on.
+
+On Linux, Pinchflat+ can reuse the embedded JPEG from a new download for its own library. If it can't read the artwork or you're using a custom yt-dlp config, it fetches the thumbnail separately. You don't need to download your existing files again.
+
 ## Checking your YouTube API key
 
 To see whether Fast Indexing is using your [YouTube API key](https://github.com/DylanM05/pinchflat-plus/wiki/Generating-a-YouTube-API-key), set `LOG_LEVEL=debug`. In Compose, add `LOG_LEVEL: debug` under `environment` for the `pinchflat` service and run `docker compose up -d pinchflat`.

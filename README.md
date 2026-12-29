@@ -38,7 +38,7 @@ Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres n
 
 ## Adding your first channel
 
-1. Go to Media Profiles and create a Media Profile. This is where you pick the quality, audio, subtitles and file names.
+1. Go to Media Profiles and create a Media Profile. This is where you pick the quality, audio, subtitles, [thumbnails](docs/operations.md#thumbnails) and file names.
 2. Go to Sources → New source and paste in the channel or playlist URL. You can filter by title or duration and skip members-only videos. You can also change settings on multiple sources at once.
 3. Under Download history, pick Last X videos and enter `5`. Once the first scan finishes, it grabs the 5 newest videos that match your filters.
 
