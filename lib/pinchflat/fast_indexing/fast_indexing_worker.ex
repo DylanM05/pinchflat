@@ -65,13 +65,11 @@ defmodule Pinchflat.FastIndexing.FastIndexingWorker do
   defp perform_indexing_and_send_notification(source) do
     apprise_server = Settings.get!(:apprise_server)
 
-    new_media_items =
-      source
-      |> FastIndexingHelpers.index_and_kickoff_downloads()
-      |> Enum.filter(&Media.pending_download?(&1))
+    new_media_items = FastIndexingHelpers.index_and_kickoff_downloads(source)
 
-    if source.download_media do
-      SourceNotifications.send_new_media_notification(apprise_server, source, length(new_media_items))
+    if SourceNotifications.enabled?(apprise_server, source) do
+      count = Enum.count(new_media_items, &Media.pending_download?/1)
+      SourceNotifications.send_new_media_notification(apprise_server, source, count)
     end
   end
 
