@@ -98,11 +98,11 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
   end
 
   def mount(_params, session, socket) do
-    PinchflatWeb.Endpoint.subscribe("media_table")
-
     page = 1
     media_state = session["media_state"]
     source = Sources.get_source!(session["source_id"])
+    if connected?(socket), do: PinchflatWeb.Endpoint.subscribe("media_table:#{source.id}")
+
     base_query = generate_base_query(source, media_state)
     pagination_attrs = fetch_pagination_attributes(base_query, page, nil)
 
@@ -137,7 +137,7 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
   # This, along with the handle_info below, is a pattern to reload _all_
   # tables on page rather than just the one that triggered the reload.
   def handle_event("reload_page", _params, socket) do
-    PinchflatWeb.Endpoint.broadcast("media_table", "reload", nil)
+    PinchflatWeb.Endpoint.broadcast("media_table:#{socket.assigns.source.id}", "reload", nil)
 
     {:noreply, socket}
   end
@@ -148,7 +148,7 @@ defmodule PinchflatWeb.Sources.MediaItemTableLive do
     {:noreply, assign_media_page(socket, new_assigns)}
   end
 
-  def handle_info(%{topic: "media_table", event: "reload"}, socket) do
+  def handle_info(%{topic: "media_table:" <> _, event: "reload"}, socket) do
     handle_event("refresh_visible", %{}, socket)
   end
 

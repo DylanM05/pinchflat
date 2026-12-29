@@ -36,14 +36,16 @@ defmodule PinchflatWeb.Pages.JobTableLiveTest do
       assert html =~ ~p"/sources/#{source.id}"
     end
 
-    test "listens for job:state change events", %{conn: conn} do
+    test "refreshes tasks and attention together after a burst of changes", %{conn: conn} do
       {:ok, view, _html} = live_isolated(conn, JobTableLive, session: %{})
       {source, _, _} = create_source_job()
 
-      PinchflatWeb.Endpoint.broadcast("job:state", "change", nil)
+      for _ <- 1..20, do: PinchflatWeb.Endpoint.broadcast("job:state", "change", nil)
 
-      assert render(view) =~ source.custom_name
+      refute render(view) =~ source.custom_name
       assert_push_event(view, "attention", %{count: 0}, 2000)
+      assert render(view) =~ source.custom_name
+      refute_push_event(view, "attention", _)
     end
   end
 
