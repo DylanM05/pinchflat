@@ -145,9 +145,8 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServer do
 
       {:error, reason} ->
         Logger.error("Error reading file: #{reason}")
-        stop(self())
-
-        {:noreply, state}
+        :file.close(io_device)
+        {:stop, :normal, state}
     end
   end
 end

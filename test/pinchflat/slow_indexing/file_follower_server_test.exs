@@ -79,6 +79,14 @@ defmodule Pinchflat.SlowIndexing.FileFollowerServerTest do
     assert FileFollowerServer.finish(pid) == {:lines, 1}
   end
 
+  test "stops before a queued finish can use the position of a failed read", %{tmpfile: path} do
+    {:ok, file} = :file.open(path, [:raw, :write, :binary])
+    :ok = :file.write(file, "unsaved")
+    state = %{io_device: file, last_activity: DateTime.utc_now()}
+
+    assert {:stop, :normal, _} = FileFollowerServer.handle_info(:read_new_lines, state)
+  end
+
   describe "stop" do
     test "stops the watcher", %{pid: pid, tmpfile: tmpfile} do
       handler = fn _line -> :noop end
