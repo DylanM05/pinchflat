@@ -51,6 +51,8 @@ Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up
 
 ## SQLite maintenance
 
+The first time you start Pinchflat+ after upgrading, SQLite may take a bit longer to build the indexes for same-day video numbering and the download queue. This happens automatically. You don't need to rescan your sources or clear the queue.
+
 Your downloads can go on a network share. Keep the database on a local drive since [SQLite WAL](https://www.sqlite.org/wal.html) doesnt support network filesystems.
 
 If you deleted a bunch of videos and the database is still the same size, thats normal. SQLite reuses the space. Run `docker compose exec pinchflat python3 /app/database.py` to see how much it can reuse. This just gives you a report.
