@@ -27,6 +27,28 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
   end
 
   describe "kickoff_with_task/2" do
+    test "a duplicate leaves the enclosing transaction usable", %{media_item: item} do
+      assert {:ok, :done} =
+               Repo.transaction(fn ->
+                 assert {:ok, _} = MediaDownloadWorker.kickoff_with_task(item)
+                 assert {:error, :duplicate_job} = MediaDownloadWorker.kickoff_with_task(item, %{force: true})
+                 assert [_] = Pinchflat.Tasks.list_tasks_for(item)
+                 :done
+               end)
+    end
+
+    test "a failed task insert rolls back the job", %{media_item: item} do
+      Repo.query!(
+        "CREATE TEMP TRIGGER reject_task BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'task failed'); END"
+      )
+
+      assert_raise Exqlite.Error, ~r/task failed/, fn ->
+        MediaDownloadWorker.kickoff_with_task(item)
+      end
+
+      refute_enqueued(worker: MediaDownloadWorker, args: %{id: item.id})
+    end
+
     test "prevents overlapping downloads even with different options", %{media_item: item} do
       assert {:ok, task} = MediaDownloadWorker.kickoff_with_task(item)
       Repo.get!(Oban.Job, task.job_id) |> change(state: "executing") |> Repo.update!()
