@@ -1,6 +1,8 @@
 defmodule Pinchflat.YtDlp.Cookies do
   @moduledoc false
 
+  alias Pinchflat.Utils.CliUtils
+
   def path, do: Path.join(Application.fetch_env!(:pinchflat, :extras_directory), "cookies.txt")
 
   # This only checks whether there is data to pass to yt-dlp. A file on
@@ -50,7 +52,17 @@ defmodule Pinchflat.YtDlp.Cookies do
     script = Path.join(:code.priv_dir(:pinchflat), "check_youtube_login.sh")
     executable = Application.fetch_env!(:pinchflat, :yt_dlp_executable)
 
-    case System.cmd("sh", [script, path(), executable], stderr_to_stdout: true) do
+    result =
+      if limit = Application.get_env(:pinchflat, :yt_dlp_max_concurrent) do
+        CliUtils.wrap_cmd("sh", [script, path(), executable, "--foreground"], [stderr_to_stdout: true],
+          yt_dlp_limit: limit,
+          logging_arg_override: "[suppressed]"
+        )
+      else
+        System.cmd("sh", [script, path(), executable], stderr_to_stdout: true)
+      end
+
+    case result do
       {_, 0} -> :verified
       _ -> :inconclusive
     end

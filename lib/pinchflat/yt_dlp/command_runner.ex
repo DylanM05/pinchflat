@@ -54,7 +54,7 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     all_opts = command_opts ++ print_to_file_opts ++ user_configured_opts ++ global_options()
     formatted_command_opts = [url] ++ CliUtils.parse_options(all_opts)
 
-    case CliUtils.wrap_cmd(backend_executable(), formatted_command_opts, stderr_to_stdout: true, into: into) do
+    case run_command(formatted_command_opts, stderr_to_stdout: true, into: into) do
       # yt-dlp exit codes:
       #   0 = Everything is successful
       #   100 = yt-dlp must restart for update to complete
@@ -98,15 +98,18 @@ defmodule Pinchflat.YtDlp.CommandRunner do
   """
   @impl YtDlpCommandRunner
   def update do
-    command = backend_executable()
-
-    case CliUtils.wrap_cmd(command, ["--update"]) do
+    case run_command(["--update"], []) do
       {output, 0} ->
         {:ok, String.trim(output)}
 
       {output, _} ->
         {:error, output}
     end
+  end
+
+  defp run_command(args, opts) do
+    limit = Application.get_env(:pinchflat, :yt_dlp_max_concurrent)
+    CliUtils.wrap_cmd(backend_executable(), args, opts, yt_dlp_limit: limit)
   end
 
   defp with_output_file(nil, run) do

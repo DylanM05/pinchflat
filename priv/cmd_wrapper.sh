@@ -1,5 +1,25 @@
 #!/usr/bin/env bash
 
+# Keep the lock in the wrapper through teardown. A waiting port can close
+# before any command starts, so wait on stdin when all slots are busy.
+slots=
+if [[ $1 == --yt-dlp-slots ]]; then
+  slots=$2
+  shift 2
+  [[ $slots =~ ^[1-9][0-9]?$ && $slots -le 64 ]] || exit 64
+  while true; do
+    for ((slot=0; slot<slots; slot++)); do
+      exec 9>>".yt-dlp-$slot.lock" || exit 1
+      flock -n -E 75 9 && break 2
+      [[ $? == 75 ]] || exit 1
+    done
+    # A timeout (>128) means retry. EOF means the caller was cancelled.
+    IFS= read -r -t 0.5
+    (( $? > 128 )) || exit 1
+  done
+  if read -t 0; then exit 1; fi
+fi
+
 # The standalone yt-dlp launcher spawns a separate worker. Keep the entire
 # command in its own process group, separate from the wrapper and the VM.
 setsid -- "$@" </dev/null &
@@ -15,16 +35,18 @@ status=$?
 if [[ $finished == "$command_pid" ]]; then
   kill "$watcher_pid"
   wait "$watcher_pid"
-  exit "$status"
+  if [[ -z $slots ]] || ! kill -0 -- "-$command_pid"; then exit "$status"; fi
 fi
 
-# The port closed. Give yt-dlp time to reap its worker and clean up its
-# extraction directory. Cancellation can also race the initial setsid call.
-kill -TERM -- "-$command_pid" || kill -TERM "$command_pid"
+# Cancellation can race setsid. A launcher may also exit before its worker.
+if ! kill -TERM -- "-$command_pid" && [[ $finished != "$command_pid" ]]; then
+  kill -TERM "$command_pid"
+fi
 for _ in {1..20}; do
   kill -0 -- "-$command_pid" || break
   sleep 0.05
 done
 kill -KILL -- "-$command_pid"
+if [[ $finished == "$command_pid" ]]; then exit "$status"; fi
 wait "$command_pid"
 exit "$?"

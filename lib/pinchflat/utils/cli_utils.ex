@@ -18,12 +18,19 @@ defmodule Pinchflat.Utils.CliUtils do
   Custom options:
     - logging_arg_override: if set, the passed value will be logged in place of
       the actual arguments passed to the command
+    - yt_dlp_limit: share this many concurrent command slots in the temp directory
 
   Returns {binary(), integer()}
   """
   def wrap_cmd(command, args, passthrough_opts \\ [], opts \\ []) do
     wrapper_command = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
-    actual_command = [command] ++ args
+
+    actual_command =
+      case opts[:yt_dlp_limit] do
+        nil -> [command | args]
+        limit -> ["--yt-dlp-slots", Integer.to_string(limit), command | args]
+      end
+
     command_opts = set_command_opts() ++ passthrough_opts
 
     Logger.debug(fn -> "[command_wrapper]: #{command} called with: #{log_args(args, opts)}" end)

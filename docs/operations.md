@@ -27,6 +27,7 @@ You dont need to set any of these to get started. The paths are inside the conta
 | `UMASK`                     | `022`                           | File creation mask.                                                                                   |
 | `LOG_LEVEL`                 | `info`                          | Set `LOG_LEVEL=debug` to see commands and their output when troubleshooting.                          |
 | `YT_DLP_WORKER_CONCURRENCY` | `2`                             | Workers per yt-dlp queue. Set to `1` to reduce parallel work.                                         |
+| `YT_DLP_MAX_CONCURRENT`     | Unset                           | Shared limit of 1 to 64 yt-dlp commands per instance. Requires Linux with `flock`.                    |
 | `TEMP_DOWNLOAD_PATH`        | Unset                           | Absolute path for temporary downloads. Mount a writable local directory separately from `/downloads`. |
 | `DATABASE_PATH`             | `/config/db/pinchflat.db`       | SQLite database file.                                                                                 |
 | `DATABASE_POOL_SIZE`        | `5`                             | SQLite connections, from 1 to 5. Fewer connections can reduce contention.                             |
@@ -47,6 +48,12 @@ To see whether Fast Indexing is using your [YouTube API key](https://github.com/
 After the next fast scan, run `docker compose logs pinchflat` and look for `Fetching recent media IDs from YouTube API`. If you also see `YouTube API request failed`, check your Google Cloud project and key restrictions.
 
 Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up -d pinchflat` again.
+
+## Limiting yt-dlp
+
+If downloads and scans running together use too much RAM, try `YT_DLP_MAX_CONCURRENT=2`. That lets Pinchflat+ run two yt-dlp commands at a time across all queues. The per-queue setting still applies.
+
+Scans, login checks and updates may have to wait for a download to finish. Version checks don't count. Leave this unset to keep the usual behaviour.
 
 ## SQLite maintenance
 
