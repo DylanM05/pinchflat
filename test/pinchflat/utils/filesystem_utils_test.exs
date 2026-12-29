@@ -78,6 +78,18 @@ defmodule Pinchflat.Utils.FilesystemUtilsTest do
   end
 
   describe "generate_metadata_tmpfile/1" do
+    @tag :tmp_dir
+    test "removing the last file leaves the temp root empty and available", %{tmp_dir: root} do
+      previous = Application.fetch_env!(:pinchflat, :tmpfile_directory)
+      on_exit(fn -> Application.put_env(:pinchflat, :tmpfile_directory, previous) end)
+      Application.put_env(:pinchflat, :tmpfile_directory, root)
+
+      path = FilesystemUtils.generate_metadata_tmpfile(:json)
+      assert Path.dirname(path) == root
+      assert :ok = FilesystemUtils.delete_file_and_remove_empty_directories(path)
+      assert File.ls!(root) == []
+    end
+
     test "creates a tmpfile and returns its path" do
       res = FilesystemUtils.generate_metadata_tmpfile(:json)
 
