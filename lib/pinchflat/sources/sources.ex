@@ -146,12 +146,7 @@ defmodule Pinchflat.Sources do
     delete_files = Keyword.get(opts, :delete_files, false)
     Tasks.delete_tasks_for(source)
 
-    MediaQuery.new()
-    |> where(^MediaQuery.for_source(source))
-    |> Repo.all()
-    |> Enum.each(fn media_item ->
-      Media.delete_media_item(media_item, delete_files: delete_files)
-    end)
+    delete_source_media(source, delete_files)
 
     if delete_files do
       delete_source_files(source)
@@ -159,6 +154,21 @@ defmodule Pinchflat.Sources do
 
     delete_internal_metadata_files(source)
     Repo.delete(source)
+  end
+
+  defp delete_source_media(source, delete_files) do
+    query = where(MediaQuery.new(), ^MediaQuery.for_source(source))
+
+    # Leave videos added during deletion for a retry.
+    last_id = Repo.aggregate(query, :max, :id)
+
+    if last_id do
+      query
+      |> where([item], item.id <= ^last_id)
+      |> Media.stream_media_batches()
+      |> Stream.concat()
+      |> Enum.each(&Media.delete_media_item(&1, delete_files: delete_files))
+    end
   end
 
   @doc """

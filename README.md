@@ -40,13 +40,13 @@ If you're running low on RAM, you can [limit how many yt-dlp commands run at onc
 
 ## Adding your first channel
 
-1. Go to Media Profiles and create a Media Profile. This is where you pick the quality, audio, subtitles and file names.
+1. Go to Media Profiles and create a Media Profile. This is where you pick the quality, audio, subtitles, [thumbnails](docs/operations.md#thumbnails) and file names.
 2. Go to Sources → New source and paste in the channel or playlist URL. You can filter by title or duration and skip members-only videos. You can also change settings on multiple sources at once.
 3. Under Download history, pick Last X videos and enter `5`. Once the first scan finishes, it grabs the 5 newest videos that match your filters.
 
 When the next video that matches your filters comes out, you end up with 6. It doesnt delete the oldest one to keep you at 5. If you want older files deleted, set a retention period. Changing the cutoff date can also delete files.
 
-On Home you can see whats downloading and whats up next. If you pause the queue, anything already running finishes first.
+On Home you can see what's downloading and what's up next. If a scan finds a video that's already queued or downloading for that source, it skips adding it again. Pausing the queue lets anything already running finish.
 
 ![Example queue paused with one video still downloading and five waiting under Up next](.github/download-queue.png)
 

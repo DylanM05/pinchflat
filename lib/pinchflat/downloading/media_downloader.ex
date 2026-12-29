@@ -19,6 +19,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   alias Pinchflat.Metadata.MetadataFileHelpers
   alias Pinchflat.Utils.FilesystemUtils
   alias Pinchflat.Downloading.StagedDownload
+  alias Pinchflat.Downloading.EmbeddedThumbnail
   alias Pinchflat.Downloading.DownloadOptionBuilder
 
   alias Pinchflat.YtDlp.Media, as: YtDlpMedia
@@ -96,9 +97,9 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   defp download_and_recover(media_item, override_opts, output_filepath, directory) do
     media_with_preloads = Repo.preload(media_item, [:metadata, source: :media_profile])
     opts = Keyword.put(override_opts, :staging_directory, directory)
+    {:ok, options} = DownloadOptionBuilder.build(media_with_preloads, opts)
 
-    {result, use_cookies} =
-      download_with_options(media_item.original_url, media_with_preloads, output_filepath, opts)
+    {result, use_cookies} = download_with_options(media_with_preloads, output_filepath, opts, options)
 
     case result do
       {:ok, :members_only} ->
@@ -109,7 +110,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
           update_sidecars(media_with_preloads, parsed_json)
         else
           metadata = StagedDownload.publish!(parsed_json, opts)
-          update_media_item_from_parsed_json(media_with_preloads, metadata, use_cookies)
+          thumbnail = EmbeddedThumbnail.source(parsed_json, options)
+          update_media_item_from_parsed_json(media_with_preloads, metadata, use_cookies, thumbnail)
         end
 
       {:error, :unsuitable_for_download} ->
@@ -169,7 +171,7 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     })
   end
 
-  defp update_media_item_from_parsed_json(media_with_preloads, parsed_json, use_cookies) do
+  defp update_media_item_from_parsed_json(media_with_preloads, parsed_json, use_cookies, thumbnail \\ nil) do
     parsed_attrs =
       parsed_json
       |> MetadataParser.parse_for_media_item()
@@ -178,16 +180,17 @@ defmodule Pinchflat.Downloading.MediaDownloader do
         culled_at: nil,
         nfo_filepath: determine_nfo_filepath(media_with_preloads, parsed_json)
       })
-      |> put_internal_metadata(media_with_preloads, parsed_json, use_cookies)
+      |> put_internal_metadata(media_with_preloads, parsed_json, use_cookies, thumbnail)
 
     Media.update_media_item(media_with_preloads, parsed_attrs)
   end
 
   # The internal metadata record requires a thumbnail. Keep an existing one
   # or skip this optional record when the image is unavailable.
-  defp put_internal_metadata(attrs, media, parsed_json, use_cookies) do
+  defp put_internal_metadata(attrs, media, parsed_json, use_cookies, embedded_thumbnail) do
     thumbnail =
       MetadataFileHelpers.copy_thumbnail_for(media, attrs.thumbnail_filepath) ||
+        EmbeddedThumbnail.copy_for(media, embedded_thumbnail) ||
         MetadataFileHelpers.download_and_store_thumbnail_for(media, use_cookies) ||
         (media.metadata && media.metadata.thumbnail_filepath)
 
@@ -212,8 +215,8 @@ defmodule Pinchflat.Downloading.MediaDownloader do
     end
   end
 
-  defp download_with_options(url, item_with_preloads, output_filepath, override_opts) do
-    {:ok, options} = DownloadOptionBuilder.build(item_with_preloads, override_opts)
+  defp download_with_options(item_with_preloads, output_filepath, override_opts, options) do
+    url = item_with_preloads.original_url
     force_use_cookies = Keyword.get(override_opts, :force_use_cookies, false)
     source = item_with_preloads.source
     source = if override_opts[:force], do: %{source | skip_members_only: false}, else: source

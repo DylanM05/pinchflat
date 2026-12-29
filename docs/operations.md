@@ -31,6 +31,7 @@ You dont need to set any of these to get started. The paths are inside the conta
 | `TEMP_DOWNLOAD_PATH`        | Unset                           | Absolute path for temporary downloads. Mount a writable local directory separately from `/downloads`. |
 | `DATABASE_PATH`             | `/config/db/pinchflat.db`       | SQLite database file.                                                                                 |
 | `DATABASE_POOL_SIZE`        | `5`                             | SQLite connections, from 1 to 5. Fewer connections can reduce contention.                             |
+| `DATABASE_CACHE_SIZE_KIB`   | `64000`                         | SQLite page cache target per connection in KiB. Use a positive whole number.                          |
 | `DATABASE_TIMEOUT_MS`       | `15000`                         | Operation timeout in milliseconds. SQLite lock waits are separate.                                    |
 | `JOURNAL_MODE`              | `wal`                           | SQLite journal mode. Back up the database before changing it.                                         |
 | `ENABLE_RESOURCE_LOG`       | Unset                           | Set to `true` to [record resource usage](#resource-usage).                                            |
@@ -40,6 +41,12 @@ If you want any of these three turned off, leave them out entirely. Even `false`
 - `EXPOSE_FEED_ENDPOINTS` bypasses Basic authentication for podcast feeds, images, and media streams.
 - `ENABLE_IPV6` binds the app to IPv6.
 - `ENABLE_PROMETHEUS` enables Prometheus metrics.
+
+## Thumbnails
+
+If you want the cover art in the file without a separate JPEG next to it, turn on Embed Thumbnail and turn off Download Thumbnail in your media profile. If you want both, leave both on.
+
+On Linux, Pinchflat+ can reuse the embedded JPEG from a new download for its own library. If it can't read the artwork or you're using a custom yt-dlp config, it fetches the thumbnail separately. You don't need to download your existing files again.
 
 ## Checking your YouTube API key
 
@@ -66,6 +73,8 @@ To remove the shared limit, delete `YT_DLP_MAX_CONCURRENT` and run `docker compo
 
 ## SQLite maintenance
 
+The first time you start Pinchflat+ after upgrading, SQLite may take a bit longer to build the indexes for same-day video numbering and the download queue. This happens automatically. You don't need to rescan your sources or clear the queue.
+
 Your downloads can go on a network share. Keep the database on a local drive since [SQLite WAL](https://www.sqlite.org/wal.html) doesnt support network filesystems.
 
 If you deleted a bunch of videos and the database is still the same size, thats normal. SQLite reuses the space. Run `docker compose exec pinchflat python3 /app/database.py` to see how much it can reuse. This just gives you a report.
@@ -81,6 +90,8 @@ docker compose start pinchflat
 If there are free pages, the tool creates and verifies a `.bak` next to the database before compacting it. Check the result before moving the backup off the volume.
 
 ## Resource usage
+
+If you're short on RAM, try `DATABASE_CACHE_SIZE_KIB=16000` and recreate the container. SQLite fills each connection's cache as needed. A smaller cache can mean more disk reads, so check how long your scans take. Remove the setting to go back to the default.
 
 If youre trying to figure out why memory usage keeps climbing, set `ENABLE_RESOURCE_LOG=true` and recreate the container. It takes a sample on startup and every five minutes, even when nothing is downloading. It stops at 2,305 samples or 8 MiB. Restarting the container doesnt reset either limit.
 
