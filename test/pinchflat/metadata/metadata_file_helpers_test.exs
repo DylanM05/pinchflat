@@ -60,6 +60,19 @@ defmodule Pinchflat.Metadata.MetadataFileHelpersTest do
     end
   end
 
+  test "a truncated JPEG leaves the cached thumbnail intact" do
+    item = media_item_fixture()
+    path = Path.join(System.tmp_dir!(), "#{item.uuid}.jpg")
+    on_exit(fn -> File.rm(path) end)
+    File.write!(path, <<255, 216, 255, 224, 0, 1>>)
+    cached = Path.join(Helpers.metadata_directory_for(item), "thumbnail.jpg")
+    File.mkdir_p!(Path.dirname(cached))
+    File.write!(cached, "previous")
+
+    refute Helpers.copy_thumbnail_for(item, path)
+    assert File.read!(cached) == "previous"
+  end
+
   describe "download_and_store_thumbnail_for/2" do
     test "returns the filepath", %{media_item: media_item} do
       stub(YtDlpRunnerMock, :run, fn _url, :download_thumbnail, _opts, _ot, _addl -> {:ok, ""} end)

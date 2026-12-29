@@ -186,8 +186,10 @@ defmodule Pinchflat.Downloading.MediaDownloader do
   # The internal metadata record requires a thumbnail. Keep an existing one
   # or skip this optional record when the image is unavailable.
   defp put_internal_metadata(attrs, media, parsed_json, use_cookies) do
-    thumbnail = MetadataFileHelpers.download_and_store_thumbnail_for(media, use_cookies)
-    thumbnail = thumbnail || (media.metadata && media.metadata.thumbnail_filepath)
+    thumbnail =
+      MetadataFileHelpers.copy_thumbnail_for(media, attrs.thumbnail_filepath) ||
+        MetadataFileHelpers.download_and_store_thumbnail_for(media, use_cookies) ||
+        (media.metadata && media.metadata.thumbnail_filepath)
 
     if thumbnail do
       Map.put(attrs, :metadata, %{
