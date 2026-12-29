@@ -9,6 +9,24 @@ defmodule Pinchflat.Lifecycle.Notifications.SourceNotificationsTest do
   @apprise_servers ["server_1", "server_2"]
 
   describe "wrap_new_media_notification/3" do
+    test "runs the callback once and returns its result without a server" do
+      source = source_fixture()
+      expect(AppriseRunnerMock, :run, 0, fn _, _ -> {:ok, ""} end)
+
+      for servers <- [nil, "", []] do
+        result =
+          SourceNotifications.wrap_new_media_notification(servers, source, fn ->
+            media_item_fixture(source_id: source.id, media_filepath: nil)
+            send(self(), :indexed)
+            {:error, :interrupted}
+          end)
+
+        assert result == {:error, :interrupted}
+        assert_received :indexed
+        refute_received :indexed
+      end
+    end
+
     test "sends a notification when the pending count changes" do
       source = source_fixture()
 
