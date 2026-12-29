@@ -827,7 +827,7 @@ defmodule Pinchflat.SourcesTest do
   end
 
   describe "delete_source/2" do
-    test "it deletes the source" do
+    test "deletes an empty source" do
       source = source_fixture()
       assert {:ok, %Source{}} = Sources.delete_source(source)
       assert_raise Ecto.NoResultsError, fn -> Sources.get_source!(source.id) end
@@ -860,6 +860,21 @@ defmodule Pinchflat.SourcesTest do
 
       assert {:ok, %Source{}} = Sources.delete_source(source)
       assert File.exists?(media_item.media_filepath)
+    end
+
+    test "keeps media files and removes metadata and tasks across batches" do
+      source = source_fixture()
+      other = media_item_fixture()
+      for _ <- 1..500, do: media_item_fixture(source_id: source.id, media_filepath: nil)
+      last = media_item_with_metadata_attachments(%{source_id: source.id})
+      task = task_fixture(source_id: nil, media_item_id: last.id)
+
+      assert {:ok, _} = Sources.delete_source(source)
+      refute Repo.reload(last)
+      refute Repo.reload(task)
+      refute File.exists?(last.metadata.metadata_filepath)
+      assert File.exists?(last.media_filepath)
+      assert Repo.reload(other)
     end
 
     test "deletes the source's metadata files" do
@@ -904,6 +919,29 @@ defmodule Pinchflat.SourcesTest do
 
       assert_raise Ecto.NoResultsError, fn -> Repo.reload!(media_item) end
       assert_raise Ecto.NoResultsError, fn -> Repo.reload!(source) end
+    end
+
+    test "leaves videos added between batches for the next attempt" do
+      source = source_fixture()
+      for _ <- 1..249, do: media_item_fixture(source_id: source.id, media_filepath: nil)
+      boundary = media_item_fixture(source_id: source.id, media_filepath: nil)
+      last = media_item_with_attachments(%{source_id: source.id})
+
+      stub(UserScriptRunnerMock, :run, fn :media_deleted, item ->
+        if item.id == boundary.id do
+          send(self(), {:added, media_item_with_attachments(%{source_id: source.id})})
+        end
+
+        {:ok, "", 0}
+      end)
+
+      assert_raise Ecto.ConstraintError, fn -> Sources.delete_source(source, delete_files: true) end
+      assert_received {:added, added}
+      assert Repo.reload(added)
+      assert File.exists?(added.media_filepath)
+      refute File.exists?(last.media_filepath)
+      assert {:ok, _} = Sources.delete_source(source, delete_files: true)
+      refute File.exists?(added.media_filepath)
     end
 
     test "also deletes media files" do

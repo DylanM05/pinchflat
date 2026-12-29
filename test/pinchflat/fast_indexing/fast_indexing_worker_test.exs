@@ -5,6 +5,7 @@ defmodule Pinchflat.FastIndexing.FastIndexingWorkerTest do
 
   alias Pinchflat.Settings
   alias Pinchflat.Sources.Source
+  alias Pinchflat.Downloading.MediaDownloadWorker
   alias Pinchflat.FastIndexing.FastIndexingWorker
 
   describe "kickoff_with_task/2" do
@@ -80,10 +81,28 @@ defmodule Pinchflat.FastIndexing.FastIndexingWorkerTest do
       :ok
     end
 
-    test "sends a notification if new media was found" do
+    test "queues downloads and the next index without a notification server" do
+      Settings.set(apprise_server: nil)
+      source = source_fixture(fast_index: true)
+      expect(HTTPClientMock, :get, fn _ -> {:ok, "<yt:videoId>test_1</yt:videoId>"} end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_media_attributes, _, _, _ ->
+        {:ok, render_metadata(:media_metadata)}
+      end)
+
+      expect(AppriseRunnerMock, :run, 0, fn _, _ -> {:ok, ""} end)
+      assert {:ok, _} = perform_job(FastIndexingWorker, %{id: source.id})
+      assert_enqueued(worker: MediaDownloadWorker)
+      assert_enqueued(worker: FastIndexingWorker, args: %{"id" => source.id})
+    end
+
+    test "sends new media notifications to the server configured when indexing started" do
       source = source_fixture(fast_index: true)
 
-      expect(HTTPClientMock, :get, fn _url -> {:ok, "<yt:videoId>test_1</yt:videoId>"} end)
+      expect(HTTPClientMock, :get, fn _url ->
+        Settings.set(apprise_server: "server_2")
+        {:ok, "<yt:videoId>test_1</yt:videoId>"}
+      end)
 
       expect(YtDlpRunnerMock, :run, fn _url, :get_media_attributes, _opts, _ot, _addl ->
         {:ok, render_metadata(:media_metadata)}
