@@ -511,6 +511,25 @@ defmodule Pinchflat.Downloading.MediaDownloaderTest do
       assert is_integer(updated_media_item.duration_seconds)
     end
 
+    test "reuses a downloaded JPEG without another yt-dlp request", %{media_item: item} do
+      path = Path.join(System.tmp_dir!(), "#{item.uuid}-thumb.jpg")
+      File.cp!(thumbnail_filepath_fixture(), path)
+      on_exit(fn -> File.rm(path) end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :get_downloadable_status, _, _, _ -> {:ok, "{}"} end)
+
+      expect(YtDlpRunnerMock, :run, fn _, :download, _, _, _ ->
+        thumbnail = %{"filepath" => String.replace_suffix(path, "-thumb.jpg", ".jpg")}
+        metadata = Map.put(render_parsed_metadata(:media_metadata), "thumbnails", [thumbnail])
+        {:ok, Jason.encode!(metadata)}
+      end)
+
+      assert {:ok, updated} = MediaDownloader.download_for_media_item(item)
+      assert updated.thumbnail_filepath == path
+      File.rm!(path)
+      assert File.read!(updated.metadata.thumbnail_filepath) == File.read!(thumbnail_filepath_fixture())
+    end
+
     test "extracts the thumbnail_filepath", %{media_item: media_item} do
       expect(YtDlpRunnerMock, :run, 3, fn
         _url, :get_downloadable_status, _opts, _ot, _addl ->
