@@ -53,7 +53,7 @@ Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up
 
 If downloads and scans running together use too much RAM, try `YT_DLP_MAX_CONCURRENT=2`. That lets Pinchflat+ run two yt-dlp commands at a time across all queues. The per-queue setting still applies.
 
-Scans, login checks and updates may have to wait for a download to finish. Version checks don't count. Leave this unset to keep the usual behaviour.
+Scans, login checks and updates may have to wait for a download to finish. The 30 seconds for a login check includes time spent waiting. Version checks don't count. Leave this unset to keep the usual behaviour.
 
 ## SQLite maintenance
 

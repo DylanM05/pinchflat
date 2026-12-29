@@ -1,8 +1,6 @@
 defmodule Pinchflat.YtDlp.Cookies do
   @moduledoc false
 
-  alias Pinchflat.Utils.CliUtils
-
   def path, do: Path.join(Application.fetch_env!(:pinchflat, :extras_directory), "cookies.txt")
 
   # This only checks whether there is data to pass to yt-dlp. A file on
@@ -54,10 +52,9 @@ defmodule Pinchflat.YtDlp.Cookies do
 
     result =
       if limit = Application.get_env(:pinchflat, :yt_dlp_max_concurrent) do
-        CliUtils.wrap_cmd("sh", [script, path(), executable, "--foreground"], [stderr_to_stdout: true],
-          yt_dlp_limit: limit,
-          logging_arg_override: "[suppressed]"
-        )
+        wrapper = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
+        args = ["--yt-dlp-slots", to_string(limit), "--login-timeout", "30", "sh", script, path(), executable]
+        System.cmd(wrapper, args, cd: Application.fetch_env!(:pinchflat, :tmpfile_directory), stderr_to_stdout: true)
       else
         System.cmd("sh", [script, path(), executable], stderr_to_stdout: true)
       end

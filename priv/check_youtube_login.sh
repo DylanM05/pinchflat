@@ -10,7 +10,7 @@ cp -- "$1" "$dir/cookies.txt"
 
 # Watch Later requires login. Never download media or print playlist contents.
 # The limited wrapper owns the process group. Keep timeout in that group.
-timeout ${3:+"$3"} -k 3s 30s "$2" --ignore-config --no-plugin-dirs --no-cache-dir \
+timeout ${3:+--foreground} -k 3s "${3:-30}s" "$2" --ignore-config --no-plugin-dirs --no-cache-dir \
   --quiet --no-warnings --simulate --flat-playlist --playlist-end 1 \
   --cookies "$dir/cookies.txt" 'https://www.youtube.com/playlist?list=WL' &
 # Let TERM interrupt wait so the cookie copy is removed before escalation.

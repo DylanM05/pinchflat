@@ -55,13 +55,45 @@ defmodule Pinchflat.YtDlp.ConcurrencyTest do
     refute running?(String.trim(pid))
   end
 
+  test "cancellation during setsid stops dispatch", %{tmp_dir: dir} do
+    # Hold launch until stdin closes, even if the wrapper sends TERM first.
+    shim = Path.join(dir, "setsid")
+
+    File.write!(shim, """
+    #!/bin/sh
+    trap '' TERM
+    echo starting
+    cat >/dev/null
+    exec "#{System.find_executable("setsid")}" "$@"
+    """)
+
+    File.chmod!(shim, 0o700)
+    port = command(dir, 1, ["touch", "unexpected"])
+    assert_receive {^port, {:data, "starting\n"}}, 2_000
+    Port.close(port)
+    File.rm!(shim)
+    next = launch(dir, 1, "exit 0")
+    assert_receive {^next, {:exit_status, 0}}, 3_000
+    refute File.exists?(Path.join(dir, "unexpected"))
+  end
+
+  test "waiting for a slot uses the login deadline", %{tmp_dir: dir} do
+    first = launch(dir, 1, "echo ready; sleep 30")
+    assert_receive {^first, {:data, "ready\n"}}, 2_000
+    login = command(dir, 1, ["--login-timeout", "1", "touch", "unexpected"])
+    assert_receive {^login, {:exit_status, 124}}, 3_000
+    Port.close(first)
+    refute File.exists?(Path.join(dir, "unexpected"))
+  end
+
   test "a timed out login removes the cookie copy and stops its worker", %{tmp_dir: dir} do
     # Exercise GNU timeout with a shorter deadline, keeping its process group options.
     timeout = System.find_executable("timeout")
 
     File.write!(Path.join(dir, "timeout"), """
     #!/bin/sh
-    [ "$1 $2 $3 $4" = "--foreground -k 3s 30s" ] || exit 2
+    [ "$1 $2 $3" = "--foreground -k 3s" ] || exit 2
+    [ "$4" = 30s ] || [ "$4" = 29s ] || exit 2
     shift 4
     exec "#{timeout}" --foreground -k 0.2s 0.5s "$@"
     """)
@@ -72,8 +104,7 @@ defmodule Pinchflat.YtDlp.ConcurrencyTest do
     File.mkdir!(Path.join(dir, "scratch"))
     script = Path.join(:code.priv_dir(:pinchflat), "check_youtube_login.sh")
 
-    login =
-      launch(dir, 1, ~s(exec env PATH="$PWD:$PATH" TMPDIR="$PWD/scratch" sh "#{script}" jar ./worker --foreground))
+    login = command(dir, 1, ["--login-timeout", "30", "env", "TMPDIR=#{dir}/scratch", "sh", script, "jar", "./worker"])
 
     assert_receive {^login, {:exit_status, 137}}, 5_000
     refute running?(String.trim(File.read!(Path.join(dir, "pid"))))
@@ -86,10 +117,13 @@ defmodule Pinchflat.YtDlp.ConcurrencyTest do
     config[:pinchflat][:yt_dlp_max_concurrent]
   end
 
-  defp launch(dir, limit, script) do
+  defp launch(dir, limit, script), do: command(dir, limit, ["bash", "-c", script])
+
+  defp command(dir, limit, command) do
     wrapper = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
-    args = ["--yt-dlp-slots", to_string(limit), "bash", "-c", script]
-    Port.open({:spawn_executable, wrapper}, [:binary, :exit_status, cd: dir, args: args])
+    args = ["--yt-dlp-slots", to_string(limit) | command]
+    env = [{~c"PATH", String.to_charlist(dir <> ":" <> System.get_env("PATH"))}]
+    Port.open({:spawn_executable, wrapper}, [:binary, :exit_status, cd: dir, args: args, env: env])
   end
 
   defp running?(pid) do
