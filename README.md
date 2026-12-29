@@ -4,17 +4,15 @@
 
 # Pinchflat+
 
-Pinchflat+ follows YouTube channels and playlists and saves new videos to your server with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Watch them in Plex, Jellyfin, or Kodi, or subscribe to an audio feed in your podcast app.
+I wanted to be able to add a YouTube channel, grab the last 5 videos and have everything new download automatically. That way I dont have to grab the entire channel just to keep up with it.
 
-- Choose video quality, audio, subtitles, and file names in a media profile.
-- Filter by title or duration, skip members-only videos, and manage settings across multiple sources.
-- See what's downloading and what's next. Pause the queue while active downloads finish.
+Pinchflat+ uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to save videos from channels and playlists to your server. You can watch them in Plex, Jellyfin or Kodi, or just grab the audio and use your favourite podcast app.
 
 [Switch from Pinchflat](#switching-images) · [Configuration and maintenance](docs/operations.md) · [Releases](https://github.com/DylanM05/pinchflat-plus/releases) · [Discord](https://discord.gg/Ubqk8evHe4)
 
 ## Quick start with Docker Compose
 
-For a new installation on **Linux AMD64**, save this as `compose.yaml` in an empty directory. It uses the **development build**. On ARM64, [build the image locally](docs/operations.md#build-from-source).
+If youre starting fresh on Linux AMD64, save this as `compose.yaml` in an empty folder. This uses the development build. If youre on ARM64, [build the image locally](docs/operations.md#build-from-source).
 
 ```yaml
 services:
@@ -29,20 +27,30 @@ services:
       - ./downloads:/downloads
 ```
 
-Replace `1000:1000` with your user's numeric UID and GID (`id -u` and `id -g`). Both directories must be writable by that user. Keep `./config` on local storage for SQLite.
+Run `id -u` and `id -g` to get your UID and GID, then replace `1000:1000` with those numbers. Make sure that user can write to both folders. Keep `./config` on a local drive since thats where the SQLite database lives.
 
 ```sh
 mkdir -p config downloads
 docker compose up -d
 ```
 
-Open [Pinchflat+](http://127.0.0.1:8945) on the Docker host. The example binds to localhost because authentication is off by default. For access from another device, see [remote access](docs/operations.md#remote-access).
+Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres no login by default, so this example only listens on localhost. If youre running it on a separate server, see [remote access](docs/operations.md#remote-access).
 
-Create a **Media Profile**, then add a channel or playlist under **Sources**. To start with five videos, choose **Download history → Last X videos** and enter `5`. Pinchflat+ downloads the five newest matches, then every new match. It keeps the earlier downloads unless you set a retention period.
+## Adding your first channel
+
+1. Go to Media Profiles and create a Media Profile. This is where you pick the quality, audio, subtitles and file names.
+2. Go to Sources → New source and paste in the channel or playlist URL. You can filter by title or duration and skip members-only videos. You can also change settings on multiple sources at once.
+3. Under Download history, pick Last X videos and enter `5`. Once the first scan finishes, it grabs the 5 newest videos that match your filters.
+
+When the next video comes out, you end up with 6. It doesnt delete the oldest one to keep you at 5. If you want older files deleted, set a retention period. Changing the cutoff date can also delete files.
+
+On Home you can see whats downloading and whats up next. If you pause the queue, anything already running finishes first.
+
+![Example queue paused with one video still downloading and five waiting under Up next](.github/download-queue.png)
 
 ## Docker image tags
 
-The published development images for `ghcr.io/dylanm05/pinchflat-plus` target Linux AMD64. Use `:dev` or `:nightly` until the first stable release.
+For now, use `ghcr.io/dylanm05/pinchflat-plus` with `:dev` or `:nightly`. Both development images are for Linux AMD64.
 
 | Tag                                     | What you get                                                                       |
 | --------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -50,17 +58,21 @@ The published development images for `ghcr.io/dylanm05/pinchflat-plus` target Li
 | `:nightly`                              | A snapshot of `:dev` scheduled daily at 04:23 UTC.                                 |
 | `:latest` or a version such as `:0.1.0` | The latest stable release or a specific version, available only after publication. |
 
-Check [Releases](https://github.com/DylanM05/pinchflat-plus/releases) before choosing a stable tag. The older `ghcr.io/dylanm05/pinchflat:dev` name still receives the same development build.
+Check [Releases](https://github.com/DylanM05/pinchflat-plus/releases) before picking a stable tag. If youre already using `ghcr.io/dylanm05/pinchflat:dev`, youre getting the same development build.
 
 ## Switching images
 
-1. Stop the existing container. Back up the entire config directory, including hidden files such as `.secret_key_base`. If `DATABASE_PATH` points elsewhere, back up that database too. Keep the old image for rollback.
-2. Change only the image in your existing setup. Keep the same mounts, container paths, user, ports, and environment variables, including any `SECRET_KEY_BASE`. Run only one instance against the database.
-3. For a published image, run `docker compose pull pinchflat` and then `docker compose up -d pinchflat`. Substitute your service name if it differs. Startup applies pending database migrations automatically.
-4. Check `/healthcheck`, open an existing source, and play a downloaded video. To roll back, stop Pinchflat+, restore the pre-upgrade backup, and start the previous image.
+If you already have Pinchflat running, you dont need to set up your sources again.
+
+1. Stop the old container. Back up the whole config folder, including hidden files like `.secret_key_base`. If you set `DATABASE_PATH` outside that folder, back up that database too. Keep the old image handy.
+2. Just change the image in your existing setup. Keep your mounts, container paths, user, ports and environment variables, including `SECRET_KEY_BASE` if you set it. Dont run both containers against the same database.
+3. For a published image, run `docker compose pull pinchflat` and then `docker compose up -d pinchflat`. Use your own service name if its different. Pinchflat+ runs any database migrations on startup.
+4. Check `/healthcheck`, open one of your sources and play a video you already downloaded.
+
+If you need to switch back, stop Pinchflat+, restore the backup you made in step 1 and start the old image.
 
 ## About the fork
 
 Pinchflat+ is an independently maintained fork of [Pinchflat](https://github.com/kieraneglin/pinchflat). The [original wiki](https://github.com/kieraneglin/pinchflat/wiki) covers shared features. Use this repository's instructions for installation and updates.
 
-[AGPL-3.0 license](LICENSE) · Logo adapted from the original by [@hernandito](https://github.com/hernandito).
+[AGPL-3.0 licence](LICENSE) · Logo adapted from the original by [@hernandito](https://github.com/hernandito).

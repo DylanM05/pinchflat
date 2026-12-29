@@ -1,12 +1,12 @@
 # Configuration and maintenance
 
-These instructions use the [Compose example](../README.md#quick-start-with-docker-compose) and its `pinchflat` service name. Apply environment changes with `docker compose up -d pinchflat`.
+I used `pinchflat` as the service name in the [Compose example](../README.md#quick-start-with-docker-compose). If yours is different, just swap it out in the commands below. After changing an environment variable, run `docker compose up -d pinchflat`.
 
 ## Remote access
 
-The example [publishes the port on localhost](https://docs.docker.com/engine/network/port-publishing/). For remote access, use an HTTPS reverse proxy with WebSocket support. A proxy running on the Docker host can forward requests to `http://127.0.0.1:8945`.
+If youre opening Pinchflat+ on your phone, `127.0.0.1` points back to your phone. The [Compose port](https://docs.docker.com/engine/network/port-publishing/) only listens on the Docker host. Use an HTTPS reverse proxy with WebSocket support. If the proxy runs directly on the host it can forward requests to `http://127.0.0.1:8945`.
 
-Set both `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` to nonblank values to enable HTTP Basic authentication. For example, add this under the `pinchflat` service and supply the values in your shell or a private `.env` file.
+To add a login, put this under the `pinchflat` service. Set `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` in your shell or a private `.env` file. If either one is blank, the app wont ask you to log in. This example makes Compose catch that before it starts.
 
 ```yaml
 environment:
@@ -18,7 +18,7 @@ If you serve the app under a prefix such as `/pinchflat`, set `BASE_ROUTE_PATH` 
 
 ## Environment variables
 
-All settings are optional. Paths refer to locations inside the container.
+You dont need to set any of these to get started. The paths are inside the container.
 
 | Variable                    | Default                         | Purpose                                                                                               |
 | --------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -26,7 +26,7 @@ All settings are optional. Paths refer to locations inside the container.
 | `TZ_DATA_PATH`              | `/config/extras/elixir_tz_data` | Writable directory for time zone data.                                                                |
 | `UMASK`                     | `022`                           | File creation mask.                                                                                   |
 | `LOG_LEVEL`                 | `debug`                         | Use `info` for less detail.                                                                           |
-| `YT_DLP_WORKER_CONCURRENCY` | `2`                             | Workers **per** yt-dlp queue. Set to `1` to reduce parallel work.                                     |
+| `YT_DLP_WORKER_CONCURRENCY` | `2`                             | Workers per yt-dlp queue. Set to `1` to reduce parallel work.                                         |
 | `TEMP_DOWNLOAD_PATH`        | Unset                           | Absolute path for temporary downloads. Mount a writable local directory separately from `/downloads`. |
 | `DATABASE_PATH`             | `/config/db/pinchflat.db`       | SQLite database file.                                                                                 |
 | `DATABASE_POOL_SIZE`        | `5`                             | SQLite connections, from 1 to 5. Fewer connections can reduce contention.                             |
@@ -34,7 +34,7 @@ All settings are optional. Paths refer to locations inside the container.
 | `JOURNAL_MODE`              | `wal`                           | SQLite journal mode. Back up the database before changing it.                                         |
 | `ENABLE_RESOURCE_LOG`       | Unset                           | Set to `true` to [record resource usage](#resource-usage).                                            |
 
-**Leave the following variables unset to disable them.** Any nonempty value, including `false`, enables the setting.
+If you want any of these three turned off, leave them out entirely. Even `false` turns them on.
 
 - `EXPOSE_FEED_ENDPOINTS` bypasses Basic authentication for podcast feeds, images, and media streams.
 - `ENABLE_IPV6` binds the app to IPv6.
@@ -42,9 +42,9 @@ All settings are optional. Paths refer to locations inside the container.
 
 ## SQLite maintenance
 
-Keep the database on local storage. [SQLite WAL](https://www.sqlite.org/wal.html) does not support network filesystems. You can mount downloaded media separately.
+Your downloads can go on a network share. Keep the database on a local drive since [SQLite WAL](https://www.sqlite.org/wal.html) doesnt support network filesystems.
 
-SQLite reuses freed space. To check how much is reusable, run `docker compose exec pinchflat python3 /app/database.py`. This report is read-only.
+If you deleted a bunch of videos and the database is still the same size, thats normal. SQLite reuses the space. Run `docker compose exec pinchflat python3 /app/database.py` to see how much it can reuse. This just gives you a report.
 
 To reclaim space, stop every instance using the database. Allow free space equal to three times the database size. Run the following commands in order, checking that each succeeds before continuing.
 
@@ -58,7 +58,7 @@ If there are free pages, the tool creates and verifies a `.bak` next to the data
 
 ## Resource usage
 
-Set `ENABLE_RESOURCE_LOG=true` and recreate the container. Pinchflat+ records a sample at startup and every five minutes, even when idle. It stops at 2,305 samples or 8 MiB. Restarts reuse the same file and limits.
+If youre trying to figure out why memory usage keeps climbing, set `ENABLE_RESOURCE_LOG=true` and recreate the container. It takes a sample on startup and every five minutes, even when nothing is downloading. It stops at 2,305 samples or 8 MiB. Restarting the container doesnt reset either limit.
 
 After a week, export the log with `docker compose cp pinchflat:/config/logs/resources.jsonl ./resources.jsonl`. Remove the setting and recreate the container before deleting the original.
 
