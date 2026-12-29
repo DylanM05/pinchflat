@@ -3,6 +3,50 @@ defmodule Pinchflat.Utils.CliUtilsTest do
 
   alias Pinchflat.Utils.CliUtils
 
+  describe "command logging" do
+    setup do
+      previous_level = Logger.level()
+      on_exit(fn -> Logger.configure(level: previous_level) end)
+    end
+
+    test "successful commands stay quiet at info" do
+      Logger.configure(level: :info)
+
+      logs =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {"output\n", 0} = CliUtils.wrap_cmd("echo", ["output"])
+        end)
+
+      refute logs =~ "[command_wrapper]"
+    end
+
+    test "debug and error logs respect the argument override" do
+      Logger.configure(level: :debug)
+      opts = [logging_arg_override: "[suppressed]"]
+
+      logs =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {"", 0} = CliUtils.wrap_cmd("true", ["private"], [], opts)
+          assert {"partial", 101} = CliUtils.wrap_cmd("bash", ["-c", "printf partial; exit 101", "private"], [], opts)
+        end)
+
+      assert logs =~ "true called with: [suppressed] exited: 0"
+      assert logs =~ "bash called with: [suppressed] exited: 101 with: partial"
+      refute logs =~ "private"
+    end
+
+    test "logs nonzero exits as errors and preserves the command's output and status" do
+      Logger.configure(level: :error)
+
+      logs =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {"partial", 101} = CliUtils.wrap_cmd("bash", ["-c", "printf partial; exit 101"])
+        end)
+
+      assert logs =~ "exited: 101 with: partial"
+    end
+  end
+
   describe "wrap_cmd/3" do
     test "delegates to System.cmd/3" do
       assert {"output\n", 0} = CliUtils.wrap_cmd("echo", ["output"])
@@ -10,10 +54,6 @@ defmodule Pinchflat.Utils.CliUtilsTest do
 
     test "sets the current directory to the tmp dir" do
       assert {"/tmp/test/tmpfiles\n", 0} = CliUtils.wrap_cmd("pwd", [])
-    end
-
-    test "preserves the command's nonzero exit status" do
-      assert {"partial", 101} = CliUtils.wrap_cmd("bash", ["-c", "printf partial; exit 101"])
     end
 
     test "closing the job port stops the launcher and its worker" do
