@@ -112,6 +112,17 @@ defmodule Pinchflat.YtDlp.CommandRunnerTest do
   end
 
   describe "run/4 when testing rate limit options" do
+    test "picks up settings changes on the next command" do
+      Settings.set(download_throughput_limit: "100K")
+      assert {:ok, first} = Runner.run(@media_url, :foo, [], "")
+      assert first =~ "--limit-rate 100K"
+
+      Settings.set(download_throughput_limit: "200K")
+      assert {:ok, second} = Runner.run(@media_url, :foo, [], "")
+      assert second =~ "--limit-rate 200K"
+      refute second =~ "100K"
+    end
+
     test "includes sleep interval options by default" do
       Settings.set(extractor_sleep_interval_seconds: 5)
 

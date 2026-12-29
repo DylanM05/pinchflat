@@ -25,12 +25,11 @@ defmodule Pinchflat.Utils.CliUtils do
     wrapper_command = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
     actual_command = [command] ++ args
     command_opts = set_command_opts() ++ passthrough_opts
-    logging_arg_override = Keyword.get(opts, :logging_arg_override, Enum.join(args, " "))
 
-    Logger.info("[command_wrapper]: #{command} called with: #{logging_arg_override}")
+    Logger.debug(fn -> "[command_wrapper]: #{command} called with: #{log_args(args, opts)}" end)
 
     {output, status} = System.cmd(wrapper_command, actual_command, command_opts)
-    log_cmd_result(command, logging_arg_override, status, output)
+    log_cmd_result(command, args, opts, status, output)
 
     {output, status}
   end
@@ -76,11 +75,16 @@ defmodule Pinchflat.Utils.CliUtils do
     acc ++ [arg]
   end
 
-  defp log_cmd_result(command, logging_arg_override, status, output) do
-    log_message = "[command_wrapper]: #{command} called with: #{logging_arg_override} exited: #{status} with: #{output}"
+  defp log_args(args, opts) do
+    Keyword.get_lazy(opts, :logging_arg_override, fn -> Enum.join(args, " ") end)
+  end
+
+  defp log_cmd_result(command, args, opts, status, output) do
     log_level = if status == 0, do: :debug, else: :error
 
-    Logger.log(log_level, log_message)
+    Logger.log(log_level, fn ->
+      "[command_wrapper]: #{command} called with: #{log_args(args, opts)} exited: #{status} with: #{output}"
+    end)
   end
 
   defp set_command_opts do

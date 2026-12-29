@@ -45,22 +45,9 @@ defmodule Pinchflat.Utils.FilesystemUtils do
   Returns binary()
   """
   def generate_metadata_tmpfile(type) do
-    filename = StringUtils.random_string(64)
-    # This "namespacing" is more to help with development since things get
-    # weird in my editor when there are thousands of files in a single directory
-    first_two = String.slice(filename, 0..1)
-    second_two = String.slice(filename, 2..3)
-    tmpfile_directory = Application.get_env(:pinchflat, :tmpfile_directory)
-
-    filepath =
-      Path.join([
-        tmpfile_directory,
-        first_two,
-        second_two,
-        "#{filename}.#{type}"
-      ])
-
-    :ok = write_p!(filepath, "")
+    root = Application.fetch_env!(:pinchflat, :tmpfile_directory)
+    filepath = Path.join(root, "#{StringUtils.random_string(64)}.#{type}")
+    :ok = write_p!(filepath, "", [:exclusive])
 
     filepath
   end
@@ -127,24 +114,17 @@ defmodule Pinchflat.Utils.FilesystemUtils do
   def delete_file_and_remove_empty_directories(filepath) do
     case File.rm(filepath) do
       :ok ->
-        filepath
-        |> Path.dirname()
-        |> recursively_delete_empty_directories()
+        tmp_root = Application.fetch_env!(:pinchflat, :tmpfile_directory)
+        recursively_delete_empty_directories(Path.dirname(filepath), Path.expand(tmp_root))
 
       err ->
         err
     end
   end
 
-  defp recursively_delete_empty_directories(directory) do
-    case File.rmdir(directory) do
-      :ok ->
-        directory
-        |> Path.dirname()
-        |> recursively_delete_empty_directories()
-
-      err ->
-        err
+  defp recursively_delete_empty_directories(directory, tmp_root) do
+    if Path.expand(directory) != tmp_root and File.rmdir(directory) == :ok do
+      recursively_delete_empty_directories(Path.dirname(directory), tmp_root)
     end
 
     :ok

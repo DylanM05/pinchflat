@@ -25,7 +25,7 @@ You dont need to set any of these to get started. The paths are inside the conta
 | `TZ`                        | `UTC`                           | IANA time zone, such as `America/New_York`. `TIMEZONE` takes precedence if set.                       |
 | `TZ_DATA_PATH`              | `/config/extras/elixir_tz_data` | Writable directory for time zone data.                                                                |
 | `UMASK`                     | `022`                           | File creation mask.                                                                                   |
-| `LOG_LEVEL`                 | `debug`                         | Use `info` for less detail.                                                                           |
+| `LOG_LEVEL`                 | `info`                          | Set `LOG_LEVEL=debug` to see commands and their output when troubleshooting.                          |
 | `YT_DLP_WORKER_CONCURRENCY` | `2`                             | Workers per yt-dlp queue. Set to `1` to reduce parallel work.                                         |
 | `TEMP_DOWNLOAD_PATH`        | Unset                           | Absolute path for temporary downloads. Mount a writable local directory separately from `/downloads`. |
 | `DATABASE_PATH`             | `/config/db/pinchflat.db`       | SQLite database file.                                                                                 |
@@ -39,6 +39,14 @@ If you want any of these three turned off, leave them out entirely. Even `false`
 - `EXPOSE_FEED_ENDPOINTS` bypasses Basic authentication for podcast feeds, images, and media streams.
 - `ENABLE_IPV6` binds the app to IPv6.
 - `ENABLE_PROMETHEUS` enables Prometheus metrics.
+
+## Checking your YouTube API key
+
+To see whether Fast Indexing is using your [YouTube API key](https://github.com/DylanM05/pinchflat-plus/wiki/Generating-a-YouTube-API-key), set `LOG_LEVEL=debug`. In Compose, add `LOG_LEVEL: debug` under `environment` for the `pinchflat` service and run `docker compose up -d pinchflat`.
+
+After the next fast scan, run `docker compose logs pinchflat` and look for `Fetching recent media IDs from YouTube API`. If you also see `YouTube API request failed`, check your Google Cloud project and key restrictions.
+
+Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up -d pinchflat` again.
 
 ## SQLite maintenance
 

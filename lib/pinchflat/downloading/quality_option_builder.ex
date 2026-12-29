@@ -26,8 +26,7 @@ defmodule Pinchflat.Downloading.QualityOptionBuilder do
   end
 
   def build(%MediaProfile{preferred_resolution: resolution_atom, media_container: container} = media_profile) do
-    vcodec = Settings.get!(:video_codec_preference)
-    acodec = Settings.get!(:audio_codec_preference)
+    %{video_codec_preference: vcodec, audio_codec_preference: acodec} = Settings.record()
     {resolution_string, _} = resolution_atom |> Atom.to_string() |> Integer.parse()
 
     [
