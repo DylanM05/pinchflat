@@ -4,13 +4,12 @@ defmodule Pinchflat.Sources.BulkEdit do
 
   alias Pinchflat.Repo
   alias Pinchflat.Sources
-  alias Pinchflat.Sources.Source
 
   @fields ~w(cookie_behaviour enabled download_media skip_members_only)a
   @snapshot [:custom_name | @fields]
 
-  def select_all do
-    editable()
+  def select_all(search \\ "") do
+    editable(search)
     |> select([s], map(s, ^[:id | @snapshot]))
     |> Repo.all()
     |> Map.new(&{&1.id, &1})
@@ -42,9 +41,5 @@ defmodule Pinchflat.Sources.BulkEdit do
   defp valid?({"cookie_behaviour", value}), do: value in ~w(disabled when_needed all_operations)
   defp valid?({_, value}), do: value in ~w(true false)
 
-  defp editable do
-    from s in Source,
-      join: profile in assoc(s, :media_profile),
-      where: is_nil(s.marked_for_deletion_at) and is_nil(profile.marked_for_deletion_at)
-  end
+  defp editable(search \\ ""), do: Pinchflat.Sources.SourcesQuery.visible(search)
 end

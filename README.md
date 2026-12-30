@@ -44,6 +44,8 @@ Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres n
 
 When the next video that matches your filters comes out, you end up with 6. It doesnt delete the oldest one to keep you at 5. If you want older files deleted, set a retention period. Changing the cutoff date can also delete files.
 
+On Sources, search by the name you gave a source or its original channel or playlist name. Select all includes matches across every page. Changing the search clears your selection.
+
 On Home you can see what's downloading and what's up next. If a scan finds a video that's already queued or downloading for that source, it skips adding it again. Pausing the queue lets anything already running finish.
 
 ![Example queue paused with one video still downloading and five waiting under Up next](.github/download-queue.png)

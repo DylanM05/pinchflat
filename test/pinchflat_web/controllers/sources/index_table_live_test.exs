@@ -8,6 +8,31 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
   alias Pinchflat.Sources.Source
   alias PinchflatWeb.Sources.SourceLive.IndexTableLive
 
+  test "search resets pagination and limits bulk edits to literal matches across pages", %{conn: conn} do
+    first = source_fixture(custom_name: "A%_")
+    second = source_fixture(custom_name: "B", collection_name: "a%_ channel")
+    other = source_fixture(custom_name: "Another")
+    session = Map.put(create_session(), "results_per_page", 1)
+    {:ok, view, _} = live_isolated(conn, IndexTableLive, session: session)
+    click_element(view, ".pagination-next")
+    click_element(view, "input[phx-click=select_all]")
+    search = fn term -> view |> form("#source-search", search: term) |> render_change() end
+    assert search.(" a%_ ") =~ "Select all 2"
+    refute has_element?(view, "button", "Edit 3 selected")
+    assert has_element?(view, "#select-source-#{first.id}")
+    click_element(view, ".pagination-next")
+    assert has_element?(view, "#select-source-#{second.id}")
+    click_element(view, "input[phx-click=select_all]")
+    click_element(view, "button", "Edit 2 selected")
+    render_submit(view, "review", %{"settings" => %{"enabled" => "false"}})
+    click_element(view, "button", "Apply changes")
+    refute Repo.reload!(first).enabled
+    refute Repo.reload!(second).enabled
+    assert Repo.reload!(other).enabled
+    assert search.("missing") =~ "No matching sources"
+    assert search.("") =~ "Select all 3"
+  end
+
   describe "initial rendering" do
     test "lists all sources", %{conn: conn} do
       source = source_fixture()
