@@ -277,6 +277,13 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
   end
 
   describe "build/1 when testing sponsorblock options" do
+    test "ignores legacy profiles with no behaviour", %{media_item: item} do
+      item = put_in(item.source.media_profile.sponsorblock_behaviour, nil)
+      assert {:ok, options} = DownloadOptionBuilder.build(item)
+      refute Keyword.has_key?(options, :sponsorblock_remove)
+      refute Keyword.has_key?(options, :sponsorblock_mark)
+    end
+
     test "removes sponsors and keeps intros as chapters", %{media_item: item} do
       item =
         update_media_profile_attribute(item, %{

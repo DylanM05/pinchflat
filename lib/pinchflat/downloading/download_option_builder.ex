@@ -160,7 +160,7 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
       :mark ->
         segment_option(:sponsorblock_mark, categories)
 
-      :disabled ->
+      behaviour when behaviour in [:disabled, nil] ->
         []
     end
   end
