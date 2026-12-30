@@ -21,21 +21,33 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
           sort_key: session["initial_sort_key"],
           sort_direction: session["initial_sort_direction"]
         },
-        get_pagination_attributes(sources_query(), 1, limit)
+        get_pagination_attributes(SourcesQuery.visible(""), 1, limit)
       )
 
     socket
     |> assign(initial_params)
-    |> assign(step: nil, selection: nil, changes: %{}, message: nil)
+    |> assign(search: "", step: nil, selection: nil, changes: %{}, message: nil)
     |> set_sources()
     |> then(&{:ok, &1})
+  end
+
+  def handle_event("search", %{"search" => value}, socket) do
+    search = String.trim(value)
+    pagination = get_pagination_attributes(SourcesQuery.visible(search), 1, socket.assigns.limit)
+
+    socket
+    |> select_sources(%{})
+    |> assign(search: search)
+    |> assign(pagination)
+    |> set_sources()
+    |> then(&{:noreply, &1})
   end
 
   def handle_event("page_change", %{"direction" => direction}, %{assigns: assigns} = socket) do
     new_page = update_page_number(assigns.page, direction, assigns.total_pages)
 
     socket
-    |> assign(get_pagination_attributes(sources_query(), new_page, assigns.limit))
+    |> assign(get_pagination_attributes(SourcesQuery.visible(assigns.search), new_page, assigns.limit))
     |> set_sources()
     |> then(&{:noreply, &1})
   end
@@ -58,7 +70,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
 
   def handle_event("select_all", _, %{assigns: assigns} = socket) do
     all? = map_size(assigns.selection || %{}) == assigns.total_record_count
-    {:noreply, select_sources(socket, if(all?, do: %{}, else: BulkEdit.select_all()))}
+    {:noreply, select_sources(socket, if(all?, do: %{}, else: BulkEdit.select_all(assigns.search)))}
   end
 
   def handle_event("select_source", %{"id" => id}, socket) do
@@ -94,7 +106,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
 
   def handle_event("bulk_save", _, %{assigns: %{step: :review} = assigns} = socket) do
     message =
-      case BulkEdit.update(assigns.selection, assigns.changes) do
+      case BulkEdit.update(assigns.selection, assigns.changes, assigns.search) do
         {:ok, :ok} -> "Source settings saved."
         {:error, :stale} -> "Source list changed. Select sources again."
         {:error, :invalid} -> "Choose at least one valid setting. Nothing was changed."
@@ -162,32 +174,30 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
 
   defp set_sources(%{assigns: assigns} = socket) do
     sources =
-      sources_query()
+      SourcesQuery.visible(assigns.search)
+      |> preload([s, mp], media_profile: mp)
+      |> select([s], map(s, ^Source.__schema__(:fields)))
       |> order_by(^[{assigns.sort_direction, sort_attr(assigns.sort_key)}, asc: :id])
       |> limit(^assigns.limit)
       |> offset(^assigns.offset)
       |> Repo.all()
 
-    assign(socket, %{sources: sources})
+    counts = download_counts(sources)
+    assign(socket, :sources, Enum.map(sources, &Map.put(&1, :downloaded_count, Map.get(counts, &1.id, 0))))
   end
 
-  defp sources_query do
-    downloaded_subquery =
-      from(
-        m in MediaItem,
-        select: %{downloaded_count: count(m.id), source_id: m.source_id},
-        where: ^MediaQuery.downloaded(),
-        group_by: m.source_id
-      )
+  defp download_counts([]), do: %{}
 
-    from s in Source,
-      as: :source,
-      inner_join: mp in assoc(s, :media_profile),
-      left_join: d in subquery(downloaded_subquery),
-      on: d.source_id == s.id,
-      where: is_nil(s.marked_for_deletion_at) and is_nil(mp.marked_for_deletion_at),
-      preload: [media_profile: mp],
-      select: map(s, ^Source.__schema__(:fields)),
-      select_merge: %{downloaded_count: coalesce(d.downloaded_count, 0)}
+  defp download_counts(sources) do
+    ids = Enum.map(sources, & &1.id)
+
+    from(m in MediaItem,
+      where: m.source_id in ^ids,
+      where: ^MediaQuery.downloaded(),
+      group_by: m.source_id,
+      select: {m.source_id, count(m.id)}
+    )
+    |> Repo.all()
+    |> Map.new()
   end
 end

@@ -105,6 +105,21 @@ defmodule PinchflatWeb.MediaProfileControllerTest do
   describe "update media_profile" do
     setup [:create_media_profile]
 
+    test "clears both SponsorBlock lists when all boxes are unchecked", %{conn: conn} do
+      profile =
+        media_profile_fixture(
+          sponsorblock_behaviour: :remove,
+          sponsorblock_categories: ["sponsor"],
+          sponsorblock_chapters: ["intro"]
+        )
+
+      assert profile.sponsorblock_chapters == ["intro"]
+      attrs = %{sponsorblock_behaviour: "remove", sponsorblock_categories: [""], sponsorblock_chapters: [""]}
+      conn = put(conn, ~p"/media_profiles/#{profile}", media_profile: attrs)
+      assert redirected_to(conn) == ~p"/media_profiles/#{profile}"
+      assert %{sponsorblock_categories: [], sponsorblock_chapters: []} = Repo.reload!(profile)
+    end
+
     test "redirects when data is valid", %{conn: conn, media_profile: media_profile} do
       conn = put(conn, ~p"/media_profiles/#{media_profile}", media_profile: @update_attrs)
       assert redirected_to(conn) == ~p"/media_profiles/#{media_profile}"

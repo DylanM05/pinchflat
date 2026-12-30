@@ -61,6 +61,25 @@ config :pinchflat, Pinchflat.Repo,
 # Some users may want to increase the number of workers that use yt-dlp to improve speeds
 # Others may want to decrease the number of these workers to lessen the chance of an IP ban
 {yt_dlp_worker_count, _} = Integer.parse(System.get_env("YT_DLP_WORKER_CONCURRENCY", "2"))
+
+parse_worker_limit = fn env_var ->
+  if value = System.get_env(env_var) do
+    case Integer.parse(value) do
+      {count, ""} when count in 1..64 -> count
+      _ -> raise ArgumentError, "#{env_var} must be an integer between 1 and 64"
+    end
+  end
+end
+
+yt_dlp_download_workers = parse_worker_limit.("YT_DLP_DOWNLOAD_WORKERS")
+yt_dlp_background_workers = parse_worker_limit.("YT_DLP_BACKGROUND_WORKERS")
+
+if yt_dlp_download_workers, do: config(:pinchflat, :yt_dlp_download_workers, yt_dlp_download_workers)
+if yt_dlp_background_workers, do: config(:pinchflat, :yt_dlp_background_workers, yt_dlp_background_workers)
+
+download_queue_concurrency = yt_dlp_download_workers || yt_dlp_worker_count
+background_queue_concurrency = yt_dlp_background_workers || yt_dlp_worker_count
+
 # Used to set the cron for the yt-dlp update worker. The reason for this is
 # to avoid all instances of PF updating yt-dlp at the same time, which 1)
 # could result in rate limiting and 2) gives me time to react if an update
@@ -70,10 +89,10 @@ config :pinchflat, Pinchflat.Repo,
 config :pinchflat, Oban,
   queues: [
     default: 10,
-    fast_indexing: yt_dlp_worker_count,
-    media_collection_indexing: yt_dlp_worker_count,
-    media_fetching: yt_dlp_worker_count,
-    remote_metadata: yt_dlp_worker_count,
+    fast_indexing: background_queue_concurrency,
+    media_collection_indexing: background_queue_concurrency,
+    media_fetching: download_queue_concurrency,
+    remote_metadata: background_queue_concurrency,
     local_data: 8
   ],
   plugins: [

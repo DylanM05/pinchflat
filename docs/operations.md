@@ -26,7 +26,9 @@ You dont need to set any of these to get started. The paths are inside the conta
 | `TZ_DATA_PATH`              | `/config/extras/elixir_tz_data` | Writable directory for time zone data.                                                                |
 | `UMASK`                     | `022`                           | File creation mask.                                                                                   |
 | `LOG_LEVEL`                 | `info`                          | Set `LOG_LEVEL=debug` to see commands and their output when troubleshooting.                          |
-| `YT_DLP_WORKER_CONCURRENCY` | `2`                             | Workers per yt-dlp queue. Set to `1` to reduce parallel work.                                         |
+| `YT_DLP_WORKER_CONCURRENCY` | `2`                             | Default workers per yt-dlp queue when the separate worker limits below aren't set.                    |
+| `YT_DLP_DOWNLOAD_WORKERS`   | Unset                           | Limit for concurrent download yt-dlp commands, from 1 to 64.                                          |
+| `YT_DLP_BACKGROUND_WORKERS` | Unset                           | Shared limit for scans, metadata, updates, and login checks, from 1 to 64.                            |
 | `TEMP_DOWNLOAD_PATH`        | Unset                           | Absolute path for temporary downloads. Mount a writable local directory separately from `/downloads`. |
 | `DATABASE_PATH`             | `/config/db/pinchflat.db`       | SQLite database file.                                                                                 |
 | `DATABASE_POOL_SIZE`        | `5`                             | SQLite connections, from 1 to 5. Fewer connections can reduce contention.                             |
@@ -54,6 +56,24 @@ To see whether Fast Indexing is using your [YouTube API key](https://github.com/
 After the next fast scan, run `docker compose logs pinchflat` and look for `Fetching recent media IDs from YouTube API`. If you also see `YouTube API request failed`, check your Google Cloud project and key restrictions.
 
 Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up -d pinchflat` again.
+
+## Limiting yt-dlp
+
+If downloads and scans running together use too much RAM, you can cap downloads and background work separately. Add this under the `pinchflat` service in your Compose file. If you already have an `environment` section, just add the two lines there.
+
+```yaml
+environment:
+  YT_DLP_DOWNLOAD_WORKERS: '2'
+  YT_DLP_BACKGROUND_WORKERS: '1'
+```
+
+Run `docker compose up -d pinchflat` to apply it. With those values, Pinchflat+ runs up to two downloads and one background task at the same time, for at most three yt-dlp commands at once.
+
+`YT_DLP_DOWNLOAD_WORKERS` covers video downloads, audio downloads, quality upgrades, and download sidecars. `YT_DLP_BACKGROUND_WORKERS` covers channel scans, playlist indexing, metadata, yt-dlp updates, interactive source lookups, and login checks.
+
+The two pools don't borrow from each other, so long downloads won't block scans, updates, or login checks. Inside the background pool, login checks, yt-dlp updates, and adding a new source jump ahead of routine scans when the next slot opens. A login check still has a 30-second total timeout including wait time, so if it comes back inconclusive while a slow scan is running, try again once the scan finishes. Version checks don't count against either limit.
+
+Each setting is optional on its own. Leaving either one unset keeps `YT_DLP_WORKER_CONCURRENCY`, which defaults to `2`, for those queues. To remove the limits, delete the variables and run `docker compose up -d pinchflat` again.
 
 ## SQLite maintenance
 

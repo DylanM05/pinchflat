@@ -36,11 +36,13 @@ docker compose up -d
 
 Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres no login by default, so this example only listens on localhost. If youre running it on a separate server, see [remote access](docs/operations.md#remote-access).
 
+If you're running low on RAM, you can [set separate yt-dlp limits for downloads and background tasks](docs/operations.md#limiting-yt-dlp) or [reduce SQLite's cache size](docs/operations.md#resource-usage).
+
 ## Discord notifications
 
 Paste your Discord webhook URL into Settings → Apprise Server, send a test and save. You can also use [other Apprise endpoints](https://appriseit.com/services/). Keep the URL private.
 
-Along with new media, you'll get a heads-up if YouTube asks you to sign in or verify a download. Pinchflat+ sends at most one of these alerts per hour across all sources. Check your cookies, then retry the blocked downloads under Needs attention.
+Along with new media, you'll get a heads-up if YouTube asks you to sign in or verify a download. Pinchflat+ queues at most one of these alerts per hour across all sources. Check your cookies, then retry the blocked downloads under Needs attention.
 
 ## Adding your first channel
 
@@ -50,9 +52,15 @@ Along with new media, you'll get a heads-up if YouTube asks you to sign in or ve
 
 When the next video that matches your filters comes out, you end up with 6. It doesnt delete the oldest one to keep you at 5. If you want older files deleted, set a retention period. Changing the cutoff date can also delete files.
 
+On Sources, search by the name you gave a source or its original channel or playlist name. Select all includes matches across every page. Changing the search clears your selection.
+
 On Home you can see what's downloading and what's up next. If a scan finds a video that's already queued or downloading for that source, it skips adding it again. Pausing the queue lets anything already running finish.
 
 ![Example queue paused with one video still downloading and five waiting under Up next](.github/download-queue.png)
+
+## SponsorBlock
+
+In a media profile, choose Remove Segments and pick the categories you want cut out. Under Mark as chapters, pick the ones you want to keep and skip manually. For example, remove sponsors and keep intros and outros as chapters. Each category can go in one list.
 
 ## Docker image tags
 

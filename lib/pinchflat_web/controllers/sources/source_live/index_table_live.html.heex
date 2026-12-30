@@ -1,4 +1,16 @@
 <div class="flex flex-col">
+  <form id="source-search" phx-change="search" phx-submit="search" class="p-4">
+    <input
+      type="search"
+      name="search"
+      value={@search}
+      phx-debounce="250"
+      placeholder="Search sources"
+      aria-label="Search sources"
+      class="w-full rounded border border-stroke bg-transparent px-3 py-2 dark:border-strokedark sm:max-w-sm"
+    />
+  </form>
+  <p :if={@search != "" and @sources == []} role="status" class="px-4 pb-3">No matching sources.</p>
   <div :if={@sources != []} class="flex flex-wrap items-center gap-4 px-4 py-3 text-sm">
     <label class="flex items-center gap-2">
       <input
