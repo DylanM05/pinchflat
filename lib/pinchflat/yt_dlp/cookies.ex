@@ -47,10 +47,15 @@ defmodule Pinchflat.YtDlp.Cookies do
   end
 
   defp verify_login do
+    wrapper = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
     script = Path.join(:code.priv_dir(:pinchflat), "check_youtube_login.sh")
     executable = Application.fetch_env!(:pinchflat, :yt_dlp_executable)
+    jar = Path.absname(path())
 
-    case System.cmd("sh", [script, path(), executable], stderr_to_stdout: true) do
+    case System.cmd(wrapper, ["sh", script, jar, executable],
+           cd: Application.fetch_env!(:pinchflat, :tmpfile_directory),
+           stderr_to_stdout: true
+         ) do
       {_, 0} -> :verified
       _ -> :inconclusive
     end

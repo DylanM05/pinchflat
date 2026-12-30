@@ -46,6 +46,21 @@ defmodule PinchflatWeb.Sources.SourceLive.CookieCheckLiveTest do
     assert File.read!(Cookies.path()) == data
   end
 
+  test "reads relative extras from the app directory", %{tmp_dir: dir} do
+    scratch = Application.fetch_env!(:pinchflat, :tmpfile_directory)
+    on_exit(fn -> Application.put_env(:pinchflat, :tmpfile_directory, scratch) end)
+
+    relative = Path.relative_to_cwd(dir)
+    assert Path.type(relative) == :relative
+    work = Path.join(dir, "scratch")
+    File.mkdir!(work)
+    Application.put_env(:pinchflat, :tmpfile_directory, work)
+    Application.put_env(:pinchflat, :extras_directory, relative)
+    Application.put_env(:pinchflat, :yt_dlp_executable, "/bin/true")
+    File.write!(Cookies.path(), ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tfixture\n")
+    assert Cookies.check_login() == :verified
+  end
+
   test "distinguishes expired, missing and unconfirmed login cookies" do
     File.write!(Cookies.path(), "")
     assert Cookies.check_login() == :unavailable
