@@ -21,6 +21,8 @@ defmodule Pinchflat.Application do
       # Must be before startup tasks
       Pinchflat.Boot.PreJobStartupTasks,
       {Registry, keys: :unique, name: Pinchflat.Downloading.Progress},
+      {Task.Supervisor, name: Pinchflat.YtDlp.PortSupervisor},
+      Pinchflat.YtDlp.Limiter,
       {Oban, Application.fetch_env!(:pinchflat, Oban)},
       Pinchflat.Boot.PostJobStartupTasks,
       {DNSCluster, query: Application.get_env(:pinchflat, :dns_cluster_query) || :ignore},
