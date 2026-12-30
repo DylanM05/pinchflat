@@ -48,6 +48,10 @@ On Home you can see what's downloading and what's up next. If a scan finds a vid
 
 ![Example queue paused with one video still downloading and five waiting under Up next](.github/download-queue.png)
 
+## SponsorBlock
+
+In a media profile, choose Remove Segments and pick the categories you want cut out. Under Mark as chapters, pick the ones you want to keep and skip manually. For example, remove sponsors and keep intros and outros as chapters. Each category can go in one list.
+
 ## Docker image tags
 
 For now, use `ghcr.io/dylanm05/pinchflat-plus` with `:dev` or `:nightly`. Both development images are for Linux AMD64.
