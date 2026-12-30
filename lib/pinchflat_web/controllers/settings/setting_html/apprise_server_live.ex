@@ -1,5 +1,8 @@
 defmodule Pinchflat.Settings.AppriseServerLive do
-  use PinchflatWeb, :live_view
+  use Phoenix.LiveView, log: false
+
+  import PinchflatWeb.CoreComponents
+  import PinchflatWeb.CustomComponents.ButtonComponents
 
   alias PinchflatWeb.Settings.SettingHTML
 

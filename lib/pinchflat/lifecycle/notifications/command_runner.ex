@@ -29,7 +29,7 @@ defmodule Pinchflat.Lifecycle.Notifications.CommandRunner do
     parsed_opts = CliUtils.parse_options(default_opts ++ command_opts)
 
     {output, exit_code} =
-      CliUtils.wrap_cmd(backend_executable(), parsed_opts ++ endpoints, [],
+      CliUtils.wrap_cmd(backend_executable(), parsed_opts ++ endpoints, [stderr_to_stdout: true],
         logging_arg_override: "[redacted]",
         redact_output: true
       )

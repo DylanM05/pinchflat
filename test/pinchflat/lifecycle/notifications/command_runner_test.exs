@@ -32,6 +32,22 @@ defmodule Pinchflat.Lifecycle.Notifications.CommandRunnerTest do
       assert String.contains?(output, "--dry-run")
     end
 
+    @tag :tmp_dir
+    test "captures stderr without logging the webhook", %{tmp_dir: dir} do
+      script = Path.join(dir, "apprise")
+      File.write!(script, "#!/bin/sh\necho fake-webhook-token >&2\nexit 1\n")
+      File.chmod!(script, 0o755)
+
+      wrap_executable(script, fn ->
+        log =
+          ExUnit.CaptureLog.capture_log(fn ->
+            assert {:error, "fake-webhook-token"} = Runner.run("server", [])
+          end)
+
+        refute log =~ "fake-webhook-token"
+      end)
+    end
+
     test "returns the output when the command fails" do
       wrap_executable("/bin/false", fn ->
         assert {:error, ""} = Runner.run("server_1", [])

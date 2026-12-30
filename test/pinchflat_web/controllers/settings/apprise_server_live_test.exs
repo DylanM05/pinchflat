@@ -5,6 +5,10 @@ defmodule PinchflatWeb.Settings.AppriseServerLiveTest do
 
   alias Pinchflat.Settings.AppriseServerLive
 
+  test "keeps the webhook session out of LiveView logs" do
+    assert AppriseServerLive.__live__().log == false
+  end
+
   describe "initial rendering" do
     test "renders the input", %{conn: conn} do
       {:ok, _view, html} = live_isolated(conn, AppriseServerLive, session: create_session(""))
