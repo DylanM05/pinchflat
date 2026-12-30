@@ -151,15 +151,22 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilder do
 
   defp sponsorblock_options(media_profile) do
     categories = media_profile.sponsorblock_categories
-    behaviour = media_profile.sponsorblock_behaviour
 
-    case {behaviour, categories} do
-      {_, []} -> []
-      {:remove, _} -> [sponsorblock_remove: Enum.join(categories, ",")]
-      {:mark, _} -> [sponsorblock_mark: Enum.join(categories, ",")]
-      {:disabled, _} -> []
+    case media_profile.sponsorblock_behaviour do
+      :remove ->
+        segment_option(:sponsorblock_remove, categories) ++
+          segment_option(:sponsorblock_mark, media_profile.sponsorblock_chapters)
+
+      :mark ->
+        segment_option(:sponsorblock_mark, categories)
+
+      behaviour when behaviour in [:disabled, nil] ->
+        []
     end
   end
+
+  defp segment_option(_, categories) when categories in [nil, []], do: []
+  defp segment_option(key, categories), do: [{key, Enum.join(categories, ",")}]
 
   # This is put here instead of the CommandRunner module because it should only
   # be applied to downloading - if it were in CommandRunner it would apply to

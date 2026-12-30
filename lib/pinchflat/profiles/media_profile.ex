@@ -24,6 +24,7 @@ defmodule Pinchflat.Profiles.MediaProfile do
     download_nfo
     sponsorblock_behaviour
     sponsorblock_categories
+    sponsorblock_chapters
     shorts_behaviour
     livestream_behaviour
     audio_track
@@ -33,6 +34,7 @@ defmodule Pinchflat.Profiles.MediaProfile do
     marked_for_deletion_at
   )a
 
+  @categories ~w(sponsor intro outro selfpromo preview filler interaction music_offtopic)
   @required_fields ~w(name output_path_template)a
 
   schema "media_profiles" do
@@ -56,6 +58,7 @@ defmodule Pinchflat.Profiles.MediaProfile do
 
     field :download_nfo, :boolean, default: false
     field :sponsorblock_behaviour, Ecto.Enum, values: [:disabled, :mark, :remove], default: :disabled
+    field :sponsorblock_chapters, {:array, :string}, default: []
     field :sponsorblock_categories, {:array, :string}, default: []
     # NOTE: these do NOT speed up indexing - the indexer still has to go
     # through the entire collection to determine if a media is a short or
@@ -85,7 +88,26 @@ defmodule Pinchflat.Profiles.MediaProfile do
     # Ensures it ends with `.{{ ext }}` or `.%(ext)s` or similar (with a little wiggle room)
     |> validate_format(:output_path_template, ext_regex(), message: "must end with .{{ ext }}")
     |> validate_number(:redownload_delay_days, greater_than_or_equal_to: 0)
+    |> validate_subset(:sponsorblock_categories, @categories)
+    |> validate_subset(:sponsorblock_chapters, @categories)
+    |> validate_sponsorblock()
     |> unique_constraint(:name)
+  end
+
+  defp validate_sponsorblock(changeset) do
+    removed = get_field(changeset, :sponsorblock_categories) || []
+    chapters = get_field(changeset, :sponsorblock_chapters) || []
+
+    cond do
+      get_field(changeset, :sponsorblock_behaviour) != :remove or is_nil(get_field(changeset, :sponsorblock_chapters)) ->
+        put_change(changeset, :sponsorblock_chapters, [])
+
+      Enum.any?(chapters, &(&1 in removed)) ->
+        add_error(changeset, :sponsorblock_chapters, "Choose each category for either chapters or removal.")
+
+      true ->
+        changeset
+    end
   end
 
   @doc false
