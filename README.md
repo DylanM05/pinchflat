@@ -36,6 +36,12 @@ docker compose up -d
 
 Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres no login by default, so this example only listens on localhost. If youre running it on a separate server, see [remote access](docs/operations.md#remote-access).
 
+## Discord notifications
+
+Paste your Discord webhook URL into Settings → Apprise Server, send a test and save. You can also use [other Apprise endpoints](https://appriseit.com/services/). Keep the URL private.
+
+Along with new media, you'll get a heads-up if YouTube asks you to sign in or verify a download. Pinchflat+ sends at most one of these alerts per hour across all sources. Check your cookies, then retry the blocked downloads under Needs attention.
+
 ## Adding your first channel
 
 1. Go to Media Profiles and create a Media Profile. This is where you pick the quality, audio, subtitles, [thumbnails](docs/operations.md#thumbnails) and file names.

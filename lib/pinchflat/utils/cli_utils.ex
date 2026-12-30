@@ -29,7 +29,7 @@ defmodule Pinchflat.Utils.CliUtils do
     Logger.debug(fn -> "[command_wrapper]: #{command} called with: #{log_args(args, opts)}" end)
 
     {output, status} = System.cmd(wrapper_command, actual_command, command_opts)
-    log_cmd_result(command, args, opts, status, output)
+    log_cmd_result(command, args, opts, status, if(opts[:redact_output], do: "[redacted]", else: output))
 
     {output, status}
   end

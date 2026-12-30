@@ -48,6 +48,14 @@ defmodule PinchflatWeb.Settings.AppriseServerLiveTest do
              |> render_click()
     end
 
+    test "shows failed delivery without exposing the error", %{conn: conn} do
+      expect(AppriseRunnerMock, :run, fn _, _ -> {:error, "private-token"} end)
+      {:ok, view, _} = live_isolated(conn, AppriseServerLive, session: create_session("server"))
+      html = view |> element("button") |> render_click()
+      assert html =~ "hero-x-mark"
+      refute html =~ "private-token"
+    end
+
     test "sets the button icon to a checkmark", %{conn: conn} do
       {:ok, view, _html} = live_isolated(conn, AppriseServerLive, session: create_session("cool-value"))
 

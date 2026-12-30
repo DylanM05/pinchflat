@@ -193,7 +193,8 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   defp get_redownloaded_at(_), do: nil
 
   defp action_on_error(message) do
-    if DownloadError.hold(to_string(message)) do
+    if reason = DownloadError.hold(to_string(message)) do
+      Pinchflat.Lifecycle.Notifications.VerificationWorker.notify(reason)
       Logger.error("yt-dlp download will not be retried: #{inspect(message)}")
 
       {:ok, :non_retry}

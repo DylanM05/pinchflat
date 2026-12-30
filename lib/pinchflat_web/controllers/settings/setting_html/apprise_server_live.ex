@@ -35,14 +35,18 @@ defmodule Pinchflat.Settings.AppriseServerLive do
   end
 
   def handle_event("send_apprise_test", _params, %{assigns: assigns} = socket) do
-    backend_runner().run([assigns.value],
-      title: "#{Pinchflat.display_name()} Test",
-      body: "This is a test message from #{Pinchflat.display_name()}"
-    )
+    result =
+      backend_runner().run([assigns.value],
+        title: "#{Pinchflat.display_name()} Test",
+        body: "This is a test message from #{Pinchflat.display_name()}"
+      )
 
     Process.send_after(self(), :reset_button_icon, 4_000)
 
-    {:noreply, assign(socket, %{icon_name: "hero-check", tooltip: "Sent!"})}
+    case result do
+      {:ok, _} -> {:noreply, assign(socket, icon_name: "hero-check", tooltip: "Sent!")}
+      {:error, _} -> {:noreply, assign(socket, icon_name: "hero-x-mark", tooltip: "Failed to send test")}
+    end
   end
 
   def handle_event("apprise_server_changed", %{"setting" => setting}, socket) do

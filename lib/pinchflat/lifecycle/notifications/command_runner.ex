@@ -28,7 +28,11 @@ defmodule Pinchflat.Lifecycle.Notifications.CommandRunner do
     default_opts = [:verbose]
     parsed_opts = CliUtils.parse_options(default_opts ++ command_opts)
 
-    {output, exit_code} = CliUtils.wrap_cmd(backend_executable(), parsed_opts ++ endpoints)
+    {output, exit_code} =
+      CliUtils.wrap_cmd(backend_executable(), parsed_opts ++ endpoints, [],
+        logging_arg_override: "[redacted]",
+        redact_output: true
+      )
 
     case exit_code do
       0 -> {:ok, String.trim(output)}
