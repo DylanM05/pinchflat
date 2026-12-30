@@ -6,7 +6,7 @@ defmodule Pinchflat.Sources.BulkEdit do
   alias Pinchflat.Sources
 
   @fields ~w(cookie_behaviour enabled download_media skip_members_only)a
-  @snapshot [:custom_name | @fields]
+  @snapshot [:custom_name, :collection_name | @fields]
 
   def select_all(search \\ "") do
     editable(search)
@@ -15,7 +15,7 @@ defmodule Pinchflat.Sources.BulkEdit do
     |> Map.new(&{&1.id, &1})
   end
 
-  def update(selection, params) do
+  def update(selection, params, search) do
     ids = Map.keys(selection)
     changes = params |> Map.take(Enum.map(@fields, &to_string/1)) |> Map.reject(fn {_, value} -> value == "" end)
 
@@ -23,7 +23,7 @@ defmodule Pinchflat.Sources.BulkEdit do
       {:error, :invalid}
     else
       Repo.transaction(fn ->
-        sources = editable() |> where([s], s.id in ^ids) |> Repo.all()
+        sources = editable(search) |> where([s], s.id in ^ids) |> Repo.all()
         if length(sources) != length(ids), do: Repo.rollback(:stale)
 
         Enum.each(sources, fn source ->
@@ -41,5 +41,5 @@ defmodule Pinchflat.Sources.BulkEdit do
   defp valid?({"cookie_behaviour", value}), do: value in ~w(disabled when_needed all_operations)
   defp valid?({_, value}), do: value in ~w(true false)
 
-  defp editable(search \\ ""), do: Pinchflat.Sources.SourcesQuery.visible(search)
+  defp editable(search), do: Pinchflat.Sources.SourcesQuery.visible(search)
 end

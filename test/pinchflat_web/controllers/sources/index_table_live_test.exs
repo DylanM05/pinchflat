@@ -33,6 +33,30 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
     assert search.("") =~ "Select all 3"
   end
 
+  test "rejects the whole edit when a collection stops matching during review", %{conn: conn} do
+    first = source_fixture(custom_name: "One", collection_name: "Collection A")
+    second = source_fixture(custom_name: "Two", collection_name: "Collection B")
+    {:ok, view, _} = live_isolated(conn, IndexTableLive, session: create_session())
+    view |> form("#source-search", search: "Collection") |> render_change()
+    click_element(view, "input[phx-click=select_all]")
+    click_element(view, "button", "Edit 2 selected")
+    render_submit(view, "review", %{"settings" => %{"enabled" => "false"}})
+    second |> Ecto.Changeset.change(collection_name: "Other") |> Repo.update!()
+    assert click_element(view, "button", "Apply changes") =~ "Source list changed"
+    assert Repo.reload!(first).enabled
+    assert Repo.reload!(second).enabled
+  end
+
+  test "shows only completed downloads for the matching source", %{conn: conn} do
+    source = source_fixture(custom_name: "Matches")
+    Pinchflat.MediaFixtures.media_item_fixture(source_id: source.id)
+    Pinchflat.MediaFixtures.media_item_fixture(source_id: source.id, media_filepath: nil)
+    Pinchflat.MediaFixtures.media_item_fixture()
+    {:ok, view, _} = live_isolated(conn, IndexTableLive, session: create_session())
+    view |> form("#source-search", search: "Matches") |> render_change()
+    assert has_element?(view, "a[href*='tab-downloaded']", ~r/1\s+video/)
+  end
+
   describe "initial rendering" do
     test "lists all sources", %{conn: conn} do
       source = source_fixture()

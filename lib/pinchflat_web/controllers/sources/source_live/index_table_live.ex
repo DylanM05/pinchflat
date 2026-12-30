@@ -106,7 +106,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
 
   def handle_event("bulk_save", _, %{assigns: %{step: :review} = assigns} = socket) do
     message =
-      case BulkEdit.update(assigns.selection, assigns.changes) do
+      case BulkEdit.update(assigns.selection, assigns.changes, assigns.search) do
         {:ok, :ok} -> "Source settings saved."
         {:error, :stale} -> "Source list changed. Select sources again."
         {:error, :invalid} -> "Choose at least one valid setting. Nothing was changed."
@@ -174,29 +174,30 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
 
   defp set_sources(%{assigns: assigns} = socket) do
     sources =
-      sources_query(assigns.search)
+      SourcesQuery.visible(assigns.search)
+      |> preload([s, mp], media_profile: mp)
+      |> select([s], map(s, ^Source.__schema__(:fields)))
       |> order_by(^[{assigns.sort_direction, sort_attr(assigns.sort_key)}, asc: :id])
       |> limit(^assigns.limit)
       |> offset(^assigns.offset)
       |> Repo.all()
 
-    assign(socket, %{sources: sources})
+    counts = download_counts(sources)
+    assign(socket, :sources, Enum.map(sources, &Map.put(&1, :downloaded_count, Map.get(counts, &1.id, 0))))
   end
 
-  defp sources_query(search) do
-    downloaded_subquery =
-      from(
-        m in MediaItem,
-        select: %{downloaded_count: count(m.id), source_id: m.source_id},
-        where: ^MediaQuery.downloaded(),
-        group_by: m.source_id
-      )
+  defp download_counts([]), do: %{}
 
-    from [s, mp] in SourcesQuery.visible(search),
-      left_join: d in subquery(downloaded_subquery),
-      on: d.source_id == s.id,
-      preload: [media_profile: mp],
-      select: map(s, ^Source.__schema__(:fields)),
-      select_merge: %{downloaded_count: coalesce(d.downloaded_count, 0)}
+  defp download_counts(sources) do
+    ids = Enum.map(sources, & &1.id)
+
+    from(m in MediaItem,
+      where: m.source_id in ^ids,
+      where: ^MediaQuery.downloaded(),
+      group_by: m.source_id,
+      select: {m.source_id, count(m.id)}
+    )
+    |> Repo.all()
+    |> Map.new()
   end
 end
