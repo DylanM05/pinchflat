@@ -36,6 +36,8 @@ docker compose up -d
 
 Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres no login by default, so this example only listens on localhost. If youre running it on a separate server, see [remote access](docs/operations.md#remote-access).
 
+If you're running low on RAM, you can [set separate yt-dlp limits for downloads and background tasks](docs/operations.md#limiting-yt-dlp) or [reduce SQLite's cache size](docs/operations.md#resource-usage).
+
 ## Adding your first channel
 
 1. Go to Media Profiles and create a Media Profile. This is where you pick the quality, audio, subtitles, [thumbnails](docs/operations.md#thumbnails) and file names.
@@ -49,6 +51,10 @@ On Sources, search by the name you gave a source or its original channel or play
 On Home you can see what's downloading and what's up next. If a scan finds a video that's already queued or downloading for that source, it skips adding it again. Pausing the queue lets anything already running finish.
 
 ![Example queue paused with one video still downloading and five waiting under Up next](.github/download-queue.png)
+
+## SponsorBlock
+
+In a media profile, choose Remove Segments and pick the categories you want cut out. Under Mark as chapters, pick the ones you want to keep and skip manually. For example, remove sponsors and keep intros and outros as chapters. Each category can go in one list.
 
 ## Docker image tags
 

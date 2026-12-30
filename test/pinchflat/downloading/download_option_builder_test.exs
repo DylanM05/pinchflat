@@ -277,6 +277,42 @@ defmodule Pinchflat.Downloading.DownloadOptionBuilderTest do
   end
 
   describe "build/1 when testing sponsorblock options" do
+    test "ignores legacy profiles with no behaviour", %{media_item: item} do
+      item = put_in(item.source.media_profile.sponsorblock_behaviour, nil)
+      assert {:ok, options} = DownloadOptionBuilder.build(item)
+      refute Keyword.has_key?(options, :sponsorblock_remove)
+      refute Keyword.has_key?(options, :sponsorblock_mark)
+    end
+
+    test "removes sponsors and keeps intros as chapters", %{media_item: item} do
+      item =
+        update_media_profile_attribute(item, %{
+          sponsorblock_behaviour: :remove,
+          sponsorblock_categories: ["sponsor"],
+          sponsorblock_chapters: ["intro", "outro"]
+        })
+
+      assert {:ok, options} = DownloadOptionBuilder.build(item)
+      assert options[:sponsorblock_remove] == "sponsor"
+      assert options[:sponsorblock_mark] == "intro,outro"
+
+      cleared = update_media_profile_attribute(item, %{sponsorblock_chapters: [""], sponsorblock_categories: [""]})
+      assert {:ok, options} = DownloadOptionBuilder.build(cleared)
+      refute Keyword.has_key?(options, :sponsorblock_remove)
+      refute Keyword.has_key?(options, :sponsorblock_mark)
+    end
+
+    test "rejects overlapping categories", %{media_item: item} do
+      changeset =
+        Profiles.change_media_profile(item.source.media_profile, %{
+          sponsorblock_behaviour: :remove,
+          sponsorblock_categories: ["intro"],
+          sponsorblock_chapters: ["intro"]
+        })
+
+      assert changeset.errors[:sponsorblock_chapters]
+    end
+
     test "includes :sponsorblock_remove option when specified", %{media_item: media_item} do
       media_item =
         update_media_profile_attribute(media_item, %{

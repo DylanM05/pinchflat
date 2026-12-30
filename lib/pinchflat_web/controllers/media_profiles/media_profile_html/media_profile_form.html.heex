@@ -301,11 +301,23 @@
       </section>
 
       <section x-show="sponsorblockBehaviour !== 'disabled'" x-transition>
+        <input type="hidden" name={f[:sponsorblock_categories].name <> "[]"} value="" />
         <.input
           field={f[:sponsorblock_categories]}
           options={frieldly_sponsorblock_categories()}
           type="checkbox_group"
           label="SponsorBlock Categories"
+          help="These categories use the action selected above."
+        />
+      </section>
+      <section x-show="sponsorblockBehaviour === 'remove'" x-transition>
+        <input type="hidden" name={f[:sponsorblock_chapters].name <> "[]"} value="" />
+        <.input
+          field={f[:sponsorblock_chapters]}
+          options={frieldly_sponsorblock_categories()}
+          type="checkbox_group"
+          label="Mark as chapters"
+          help="Keep these segments as chapters. Leave any categories you remove unchecked here."
         />
       </section>
     </section>
