@@ -90,7 +90,7 @@ config :logger, :default_formatter,
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
-config :phoenix, :filter_parameters, ["password", "youtube_api_key"]
+config :phoenix, :filter_parameters, ["password", "youtube_api_key", "apprise_server"]
 
 config :pinchflat, Pinchflat.PromEx,
   disabled: true,

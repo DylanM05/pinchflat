@@ -15,7 +15,7 @@ defmodule PinchflatWeb.Settings.SettingHTML do
   def apprise_server_help do
     url = "https://github.com/caronc/apprise/wiki/URLBasics"
 
-    ~s(Server endpoint for Apprise notifications when new media is found. See <a href="#{url}" class="#{help_link_classes()}" target="_blank">Apprise docs</a> for more information)
+    ~s(Paste a Discord webhook URL or another Apprise endpoint for new media and YouTube sign-in alerts. See <a href="#{url}" class="#{help_link_classes()}" target="_blank">Apprise docs</a> for more information)
   end
 
   def youtube_api_help do

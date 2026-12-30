@@ -52,8 +52,8 @@ defmodule Pinchflat.Lifecycle.Notifications.SourceNotifications do
       {:error, :no_servers} ->
         Logger.info("No notification servers provided for source #{source.id}")
 
-      {:error, err} ->
-        Logger.error("Failed to send new media notification for source #{source.id}: #{err}")
+      {:error, _} ->
+        Logger.error("Failed to send new media notification for source #{source.id}")
     end
 
     :ok

@@ -300,7 +300,10 @@ defmodule Pinchflat.Downloading.MediaDownloadWorkerTest do
       end)
     end
 
-    test "does not set the job to retryable if youtube thinks you're a bot", %{media_item: media_item} do
+    test "alerts without retrying if youtube thinks you're a bot", %{media_item: media_item} do
+      Pinchflat.Settings.set(apprise_server: "discord://id/token")
+      expect(AppriseRunnerMock, :run, fn "discord://id/token", _ -> {:ok, ""} end)
+
       expect(YtDlpRunnerMock, :run, 2, fn
         _url, :get_downloadable_status, _opts, _ot, _addl -> {:ok, "{}"}
         _url, :download, _opts, _ot, _addl -> {:error, "Sign in to confirm you're not a bot", 1}

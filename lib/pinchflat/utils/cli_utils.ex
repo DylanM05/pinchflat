@@ -19,6 +19,7 @@ defmodule Pinchflat.Utils.CliUtils do
   Custom options:
     - logging_arg_override: if set, the passed value will be logged in place of
       the actual arguments passed to the command
+    - redact_output: hide command output in logs without changing the returned value
     - yt_dlp_pool: optional `:download` or `:background` pool to gate through `Limiter`
     - yt_dlp_priority: optional `:high` or `:normal` priority within `:background`
 
@@ -30,7 +31,7 @@ defmodule Pinchflat.Utils.CliUtils do
     Logger.debug(fn -> "[command_wrapper]: #{command} called with: #{log_args(args, opts)}" end)
 
     {output, status} = execute_wrapped(command, args, command_opts, opts)
-    log_cmd_result(command, args, opts, status, output)
+    log_cmd_result(command, args, opts, status, if(opts[:redact_output], do: "[redacted]", else: output))
 
     {output, status}
   end
