@@ -1,6 +1,9 @@
 <section id="download-queue" phx-hook="RefreshVisible" class="space-y-4">
   <p :if={@message} role="status" class="text-sm text-white">{@message}</p>
-  <p :if={@queue && @queue.paused} class="text-sm text-amber-400">
+  <p :if={@disk} role="status" class="text-sm text-amber-400">
+    Downloads paused. Free space is low or unavailable on the download or staging drive.
+  </p>
+  <p :if={@manual} class="text-sm text-amber-400">
     Queue paused. Running downloads will finish. New downloads will wait until you resume or restart.
   </p>
   <div class="rounded-lg border border-strokedark bg-boxdark">
@@ -13,10 +16,10 @@
         :if={@queue}
         type="button"
         class="rounded border border-bodydark2 px-3 py-2 text-sm text-white hover:bg-meta-4"
-        phx-click={if @queue.paused, do: "resume", else: "pause"}
+        phx-click={if @manual, do: "resume", else: "pause"}
       >
-        <.icon name={if @queue.paused, do: "hero-play", else: "hero-pause"} class="h-4 w-4" />
-        {if @queue.paused, do: "Resume", else: "Pause"} <span class="hidden sm:inline">downloads</span>
+        <.icon name={if @manual, do: "hero-play", else: "hero-pause"} class="h-4 w-4" />
+        {if @manual, do: "Resume", else: "Pause"} <span class="hidden sm:inline">downloads</span>
       </button>
     </header>
     <div
@@ -42,6 +45,7 @@
         <div class="truncate text-sm">
           {job.source} · {case sample do
             nil -> "Preparing"
+            %{status: :paused} -> "Paused for storage"
             %{status: :finished} -> "Processing stream"
             %{status: :waiting} -> "Waiting for data"
             _ -> "Downloading"

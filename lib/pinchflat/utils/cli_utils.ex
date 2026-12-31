@@ -39,9 +39,9 @@ defmodule Pinchflat.Utils.CliUtils do
   defp execute_wrapped(command, args, command_opts, opts) do
     pool = opts[:yt_dlp_pool]
 
-    if pool && Limiter.limit(pool) do
+    if (pool && Limiter.limit(pool)) || (pool == :download and Pinchflat.Downloading.DiskGuard.enabled?()) do
       limiter_opts = Keyword.put(command_opts, :priority, Keyword.get(opts, :yt_dlp_priority, :normal))
-      Limiter.run(pool, command, args, limiter_opts)
+      Limiter.run(pool, command, args, Keyword.put(limiter_opts, :write_paths, opts[:write_paths]))
     else
       wrapper_command = Path.join(:code.priv_dir(:pinchflat), "cmd_wrapper.sh")
       System.cmd(wrapper_command, [command | args], command_opts)

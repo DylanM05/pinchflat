@@ -10,6 +10,7 @@ defmodule Pinchflat.Application do
   def start(_type, _args) do
     check_and_update_timezone()
     attach_oban_telemetry()
+    Pinchflat.Downloading.DiskGuard.init_ledger()
     Logger.add_handlers(:pinchflat)
 
     # See https://hexdocs.pm/elixir/Supervisor.html
@@ -24,6 +25,7 @@ defmodule Pinchflat.Application do
       {Task.Supervisor, name: Pinchflat.YtDlp.PortSupervisor},
       Pinchflat.YtDlp.Limiter,
       {Oban, Application.fetch_env!(:pinchflat, Oban)},
+      Pinchflat.Downloading.DiskGuard,
       Pinchflat.Boot.PostJobStartupTasks,
       {DNSCluster, query: Application.get_env(:pinchflat, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Pinchflat.PubSub},

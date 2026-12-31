@@ -69,7 +69,15 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     formatted_command_opts = [url] ++ CliUtils.parse_options(all_opts)
     {pool, priority} = pool_and_priority(action_name, addl_opts)
 
-    case run_command(pool, priority, formatted_command_opts, stderr_to_stdout: true, into: into) do
+    paths =
+      if pool == :download and Pinchflat.Downloading.DiskGuard.enabled?() do
+        outputs =
+          for {:output, path} when is_binary(path) <- command_opts, do: String.replace_prefix(path, "thumbnail:", "")
+
+        Pinchflat.Downloading.DiskGuard.output_directories([addl_opts[:predicted_path] | outputs])
+      end
+
+    case run_command(pool, priority, formatted_command_opts, [stderr_to_stdout: true, into: into], paths) do
       # yt-dlp exit codes:
       #   0 = Everything is successful
       #   100 = yt-dlp must restart for update to complete
@@ -122,8 +130,15 @@ defmodule Pinchflat.YtDlp.CommandRunner do
     end
   end
 
-  defp run_command(pool, priority, args, passthrough_opts) do
-    CliUtils.wrap_cmd(backend_executable(), args, passthrough_opts, yt_dlp_pool: pool, yt_dlp_priority: priority)
+  defp run_command(pool, priority, args, passthrough_opts, paths \\ nil) do
+    opts = [yt_dlp_pool: pool, yt_dlp_priority: priority]
+
+    CliUtils.wrap_cmd(
+      backend_executable(),
+      args,
+      passthrough_opts,
+      if(paths, do: Keyword.put(opts, :write_paths, paths), else: opts)
+    )
   end
 
   defp with_output_file(nil, run) do
