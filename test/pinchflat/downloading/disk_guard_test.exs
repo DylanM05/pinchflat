@@ -105,6 +105,7 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
     parent = self()
     media = Path.join(root, "media")
     nested = Path.join(media, "nested")
+    File.mkdir_p!(nested)
     Application.put_env(:pinchflat, :media_directory, media)
     Application.put_env(:pinchflat, :temp_download_directory, root)
 
@@ -130,6 +131,43 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
     Task.Supervisor.terminate_child(Pinchflat.YtDlp.PortSupervisor, worker)
     eventually(fn -> not File.exists?(dir) end)
     assert File.ls!(nested) == []
+  end
+
+  @tag :tmp_dir
+  test "waits before creating folders on a full nested mount and publishes the original file", %{
+    tmp_dir: root,
+    space: space
+  } do
+    media = Path.join(root, "media")
+    mount = Path.join(media, "archive")
+    folder = Path.join(mount, "new")
+    scratch = Path.join(root, "scratch")
+    source = Path.join(scratch, "archive/new/video.mp4")
+    File.mkdir_p!(mount)
+    File.mkdir_p!(Path.dirname(source))
+    File.write!(source, "original")
+    Application.put_env(:pinchflat, :media_directory, media)
+
+    Application.put_env(:pinchflat, :space_probe, fn
+      ^mount -> Agent.get(space, & &1)
+      ^folder -> Agent.get(space, & &1)
+      _ -> 200
+    end)
+
+    Agent.update(space, fn _ -> 100 end)
+
+    publisher =
+      Task.async(fn ->
+        Pinchflat.Downloading.StagedDownload.publish!(%{"filepath" => source}, staging_directory: scratch)
+      end)
+
+    assert_receive {:alert, true}, 2000
+    refute File.exists?(folder)
+    assert File.read!(source) == "original"
+    Agent.update(space, fn _ -> 101 end)
+    refresh()
+    assert %{"filepath" => path} = Task.await(publisher)
+    assert File.read!(path) == "original"
   end
 
   @tag :tmp_dir

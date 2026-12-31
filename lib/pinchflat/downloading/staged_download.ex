@@ -89,7 +89,7 @@ defmodule Pinchflat.Downloading.StagedDownload do
     if directory = opts[:staging_directory] do
       source = Map.fetch!(metadata, "filepath")
       destination = relocate(source, directory, media_dir())
-      File.mkdir_p!(Path.dirname(destination))
+      unless DiskGuard.enabled?(), do: File.mkdir_p!(Path.dirname(destination))
 
       preserve = opts[:overwrite_behaviour] == :no_force_overwrites
       caller = self()
@@ -113,10 +113,8 @@ defmodule Pinchflat.Downloading.StagedDownload do
   defp guarded_publish(caller, directory, publish) do
     task =
       Task.Supervisor.async_nolink(Pinchflat.YtDlp.PortSupervisor, fn ->
-        DiskGuard.attach(caller, directory)
-
         try do
-          wait_for_space(caller)
+          prepare_destination(caller, directory)
           publish.()
           :ok
         rescue
@@ -127,6 +125,24 @@ defmodule Pinchflat.Downloading.StagedDownload do
     case Task.await(task, :infinity) do
       :ok -> :ok
       {:error, error} -> raise error
+    end
+  end
+
+  defp prepare_destination(caller, directory) do
+    DiskGuard.attach(caller, {:output, directory})
+    wait_for_space(caller)
+
+    case File.mkdir_p(directory) do
+      :ok ->
+        DiskGuard.attach(caller, directory)
+        wait_for_space(caller)
+
+      {:error, :enospc} ->
+        Process.sleep(1000)
+        prepare_destination(caller, directory)
+
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "create directory", path: directory
     end
   end
 

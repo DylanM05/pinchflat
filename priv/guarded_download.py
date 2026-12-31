@@ -12,6 +12,25 @@ def frame(payload):
     return struct.pack(">I", len(payload)) + payload
 
 
+def watchdog(pid):
+    # Fork only after setsid and before the first CONT. Only the controller
+    # owns the write end, so even SIGKILL delivers EOF to this observer.
+    read_end, write_end = os.pipe()
+    observer = os.fork()
+    if observer:
+        os.close(read_end)
+        return observer, write_end
+
+    try:
+        os.close(write_end)
+        if not os.read(read_end, 1):
+            os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    finally:
+        os._exit(0)
+
+
 def terminate(pid, stopped):
     # Never wake a paused writer that may ignore TERM.
     try:
@@ -21,7 +40,7 @@ def terminate(pid, stopped):
     deadline = time.monotonic() + 1
     while True:
         try:
-            child, _ = os.waitpid(-1, os.WNOHANG)
+            child, _ = os.waitpid(-pid, os.WNOHANG)
         except ChildProcessError:
             return
         if child == 0:
@@ -119,8 +138,13 @@ def main():
         return 1
 
     parent = os.getpid()
-    reader, writer = os.pipe()
-    pid = os.fork()
+    try:
+        reader, writer = os.pipe()
+        pid = os.fork()
+    except OSError:
+        # No child was created. Release the slot even under resource pressure.
+        os.write(1, frame(b"X"))
+        return 1
     if pid == 0:
         if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != parent:
             os._exit(1)
@@ -138,12 +162,28 @@ def main():
     if not os.WIFSTOPPED(status):
         os.write(1, frame(b"X"))
         return 1
+    try:
+        observer, disarm = watchdog(pid)
+    except OSError:
+        terminate(pid, True)
+        os.write(1, frame(b"X"))
+        return 1
+
     stopped = True
     try:
         os.write(1, frame(b"R"))
         code, pending, stopped = run(pid, reader)
     finally:
         terminate(pid, stopped)
+        os.write(disarm, b"1")
+        os.close(disarm)
+        os.waitpid(observer, 0)
+        # Do not confirm cleanup while any adopted child still has files open.
+        try:
+            while True:
+                os.waitpid(-1, 0)
+        except ChildProcessError:
+            pass
 
     os.set_blocking(1, True)
     with open(1, "wb", closefd=False) as stream:

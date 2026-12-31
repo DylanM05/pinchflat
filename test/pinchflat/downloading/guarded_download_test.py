@@ -1,5 +1,6 @@
 """Linux-only integration checks for the real controller pipe."""
 import os
+import runpy
 import struct
 import subprocess
 import sys
@@ -7,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, call
 
 controller = Path(__file__).resolve().parents[3] / "priv" / "guarded_download.py"
 
@@ -97,6 +99,40 @@ class Controller(unittest.TestCase):
         send(proc, b"\n")
         proc.communicate(timeout=5)
         self.assertEqual(size, data.stat().st_size)
+
+    def test_controller_death_stops_descendants(self):
+        proc = self.launch("(while true; do echo x >> data; sleep .01; done) & echo $! > pid; wait")
+        grant(proc, 1)
+        child = self.wait_for_pid()
+        time.sleep(0.2)
+        proc.kill()
+        proc.communicate(timeout=5)
+        data = self.root / "data"
+        size = data.stat().st_size
+        self.assertGreater(size, 0)
+        time.sleep(0.3)
+        self.assertEqual(size, data.stat().st_size)
+        if child.exists():
+            try:
+                self.assertIn("Z", (child / "stat").read_text().split()[2])
+            except FileNotFoundError:
+                pass
+
+    def test_no_child_failures_confirm_cleanup(self):
+        for operation in ("pipe", "fork"):
+            module = runpy.run_path(str(controller))
+            main = module["main"]
+            api = Mock()
+            api.read.return_value = module["frame"](b"F")
+            api.pipe.return_value = (3, 4)
+            getattr(api, operation).side_effect = OSError("limit reached")
+            libc = Mock()
+            libc.CDLL.return_value.prctl.return_value = 0
+            main.__globals__.update(os=api, ctypes=libc)
+            self.assertEqual(main(), 1)
+            self.assertEqual(api.write.call_args_list, [
+                call(1, module["frame"](b"F")), call(1, module["frame"](b"X"))
+            ])
 
     def test_launcher_exits_first(self):
         proc = self.launch("sleep 60 & echo $! > pid; exit 17")
