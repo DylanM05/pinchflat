@@ -34,6 +34,8 @@ defmodule PinchflatWeb.ApiTest do
   defp check(conn, status) do
     response = Endpoint.call(conn, Endpoint.init([]))
     assert response.status == status
+    challenge = if status == 401, do: [~s(Bearer realm="pinchflat")], else: []
+    assert get_resp_header(response, "www-authenticate") == challenge
     assert get_resp_header(response, "cache-control") == ["no-store"]
     assert get_resp_header(response, "location") == []
     assert get_req_header(response, "authorization") == []

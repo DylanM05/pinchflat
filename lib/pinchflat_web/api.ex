@@ -37,9 +37,14 @@ defmodule PinchflatWeb.Api do
          true <- Access.allow?(digest, 60) do
       dispatch(conn, scopes)
     else
-      false -> error(put_resp_header(conn, "retry-after", "60"), 429, "rate_limited")
-      :insecure -> error(conn, 403, "https_required")
-      :unauthorized -> error(conn, 401, "unauthorized")
+      false ->
+        error(put_resp_header(conn, "retry-after", "60"), 429, "rate_limited")
+
+      :insecure ->
+        error(conn, 403, "https_required")
+
+      :unauthorized ->
+        error(put_resp_header(conn, "www-authenticate", ~s(Bearer realm="pinchflat")), 401, "unauthorized")
     end
   end
 
