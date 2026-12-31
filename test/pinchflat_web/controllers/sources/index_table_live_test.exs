@@ -70,6 +70,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
 
     session = Map.put(create_session(), "results_per_page", 2)
     {:ok, view, _} = live_isolated(conn, IndexTableLive, session: session)
+    assert has_element?(view, "#storage-#{small.id}", "1.0 KB")
     assert has_element?(view, "#storage-#{small.id}", "1 unknown")
     assert has_element?(view, "#storage-#{small.id} [style='width: 50.0%']")
     assert has_element?(view, "#storage-#{big.id} [style='width: 100.0%']")
