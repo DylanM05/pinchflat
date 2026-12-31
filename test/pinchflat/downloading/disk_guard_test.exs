@@ -215,6 +215,11 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
     for _ <- 1..2, do: assert_receive(:ready, 1000)
     send(first.pid, :publish)
     assert_receive {:partial, owner}, 2000
+    send(DiskGuard, :check)
+    :sys.get_state(DiskGuard)
+    assert DiskGuard.status() == {false, false}
+    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
+    assert DiskGuard.status() == {false, false}
     send(second.pid, :publish)
     refute_receive {:alert, _}
     send(owner, :continue)
@@ -253,7 +258,18 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
 
     refute_receive {:alert, _}
     Agent.update(space, fn _ -> {:disk, 155} end)
-    assert :ok = DiskGuard.with_space(fn -> DiskGuard.before_copy!("nested/video", 45) end)
+
+    assert :ok =
+             DiskGuard.with_space(fn ->
+               root_job = hold_download(:root)
+
+               try do
+                 DiskGuard.before_copy!("nested/video", 45)
+               after
+                 finish(root_job)
+               end
+             end)
+
     assert_receive {:alert, false}
   end
 
@@ -307,6 +323,90 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
     refute File.exists?(temp)
     refute File.exists?(Path.join(media, "video.mp4"))
     assert :ok = DiskGuard.with_space(fn -> :ok end)
+  end
+
+  test "a periodic check during a partial copy cannot latch the storage pause", %{space: space} do
+    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
+
+    Application.put_env(:pinchflat, :space_probe, fn
+      "scratch" -> {:scratch, 300}
+      _ -> Agent.get(space, & &1)
+    end)
+
+    Agent.update(space, fn _ -> {:dest, 120} end)
+
+    DiskGuard.with_space(fn ->
+      DiskGuard.before_copy!("video", 10)
+      Agent.update(space, fn _ -> {:dest, 115} end)
+      send(DiskGuard, :check)
+      :sys.get_state(DiskGuard)
+      assert DiskGuard.status() == {false, false}
+    end)
+
+    Agent.update(space, fn _ -> {:dest, 110} end)
+    assert :ok = DiskGuard.with_space(fn -> :ok end)
+    refute_receive {:alert, _}
+  end
+
+  test "already staged files on the same drive are not reserved again", %{space: space} do
+    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
+    Agent.update(space, fn _ -> {:shared, 190} end)
+    a = hold_download(:a)
+    b = hold_download(:b)
+
+    assert :ok =
+             DiskGuard.with_space(:c, fn ->
+               Agent.update(space, fn _ -> {:shared, 160} end)
+               DiskGuard.before_copy!("video", 10)
+             end)
+
+    finish(a)
+    finish(b)
+    refute_receive {:alert, _}
+  end
+
+  test "a nested retry shares its final write budget with staging", %{space: space} do
+    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
+
+    Application.put_env(:pinchflat, :space_probe, fn
+      "scratch" -> Agent.get(space, & &1)
+      "nested" -> Agent.get(space, & &1)
+      _ -> {:root, 300}
+    end)
+
+    assert {:snooze, 60} =
+             DiskGuard.with_space(:retry, fn ->
+               Agent.update(space, fn _ -> {:disk, 115} end)
+               DiskGuard.before_copy!("nested/video", 20)
+             end)
+
+    Agent.update(space, fn _ -> {:disk, 170} end)
+    retry_job = hold_download(:retry)
+    assert {:snooze, 60} = DiskGuard.with_space(:root, fn -> :started end)
+    finish(retry_job)
+  end
+
+  defp hold_download(id) do
+    parent = self()
+
+    task =
+      Task.async(fn ->
+        DiskGuard.with_space(id, fn ->
+          send(parent, {:admitted, id})
+
+          receive do
+            :finish -> :ok
+          end
+        end)
+      end)
+
+    assert_receive {:admitted, ^id}, 1000
+    task
+  end
+
+  defp finish(task) do
+    send(task.pid, :finish)
+    assert Task.await(task) == :ok
   end
 
   defp kill_and_wait(pid) do
