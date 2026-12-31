@@ -54,6 +54,8 @@ When the next video that matches your filters comes out, you end up with 6. It d
 
 On Sources, search by the name you gave a source or its original channel or playlist name. Select all includes matches across every page. Changing the search clears your selection.
 
+Video size shows the recorded size of each source's downloads. The longest bar is the largest total on the current page, so the scale changes as you search or switch pages. Unknown sizes are counted separately. This skips thumbnails and other sidecar files and doesn't scan your drive.
+
 On Home you can see what's downloading and what's up next. If a scan finds a video that's already queued or downloading for that source, it skips adding it again. Pausing the queue lets anything already running finish.
 
 ![Example queue paused with one video still downloading and five waiting under Up next](.github/download-queue.png)
