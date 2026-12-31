@@ -22,6 +22,13 @@ defmodule PinchflatWeb.ApiTest do
   defp request(path \\ @path, token \\ @token) do
     conn(:get, "https://example.test" <> path)
     |> put_req_header("authorization", "Bearer " <> token)
+    |> via_proxy()
+  end
+
+  defp via_proxy(conn) do
+    conn
+    |> put_peer_data(%{address: @peer, port: 1234, ssl_cert: nil})
+    |> put_req_header("x-forwarded-proto", "https")
   end
 
   defp check(conn, status) do
@@ -49,11 +56,11 @@ defmodule PinchflatWeb.ApiTest do
           valid <> "," <> valid,
           Enum.join(List.duplicate(valid, 33), ",")
         ] do
-      error = assert_raise ArgumentError, fn -> Access.configure(bad, nil) end
+      error = assert_raise ArgumentError, fn -> Access.configure(bad, "172.30.0.2") end
       refute Exception.message(error) =~ @token
     end
 
-    for bad <- ["", "172.30.0.0/24", "localhost", "127.1", "172.30.0.2,127.0.0.1"] do
+    for bad <- [nil, "", "172.30.0.0/24", "localhost", "127.1", "172.30.0.2,127.0.0.1"] do
       assert_raise ArgumentError, fn -> Access.configure(valid, bad) end
     end
   end
@@ -62,14 +69,22 @@ defmodule PinchflatWeb.ApiTest do
     enable()
     assert check(request(), 200) == %{"status" => "ok", "api_version" => 1}
 
-    for path <- [@path <> ".json", @path <> "/", "/api/v1", "/api/v1/sources"] do
+    for path <- [
+          "/API/v1/status",
+          "/%61pi/v1/status",
+          "/api/v1/./status",
+          @path <> ".json",
+          @path <> "/",
+          "/api/v1",
+          "/api/v1/sources"
+        ] do
       check(request(path), 404)
     end
 
     check(request(@path <> "?token=secret"), 400)
     check(%{request() | method: "HEAD"}, 404)
     check(%{request() | method: "POST"}, 404)
-    :ets.insert(Access, {:config, %{proxy: nil, tokens: [{:crypto.hash(:sha256, @token), []}]}})
+    :ets.insert(Access, {:config, %{proxy: @peer, tokens: [{:crypto.hash(:sha256, @token), []}]}})
     check(request(), 403)
   end
 
@@ -87,7 +102,9 @@ defmodule PinchflatWeb.ApiTest do
 
   test "only an exact socket peer can assert HTTPS, even if remote_ip is rewritten" do
     enable()
-    http = %{request() | scheme: :http, remote_ip: @peer}
+    direct = conn(:get, "https://example.test" <> @path) |> put_req_header("authorization", "Bearer " <> @token)
+    check(direct, 403)
+    http = %{direct | scheme: :http, remote_ip: @peer}
     check(http, 403)
     forwarded = http |> put_req_header("x-forwarded-proto", "https") |> put_req_header("x-forwarded-for", "172.30.0.2")
     check(forwarded, 403)
@@ -107,6 +124,7 @@ defmodule PinchflatWeb.ApiTest do
         check(request(@path, @token <> "x"), 401)
 
         conn(:post, "https://example.test/api/v1/status?token=" <> @token, "{invalid")
+        |> via_proxy()
         |> put_req_header("content-type", "application/json")
         |> check(401)
       end)

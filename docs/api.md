@@ -31,7 +31,9 @@ services:
     volumes:
       - ./config:/config
       - ./downloads:/downloads
-    networks: [api]
+    networks:
+      api:
+        ipv4_address: 172.30.0.3
   proxy:
     image: caddy:2
     ports:
@@ -56,7 +58,8 @@ Save this as `Caddyfile`. Replace `api.example.com` with your domain and point i
 
 ```caddyfile
 api.example.com {
-    handle /api/v1/status {
+    @status expression `{orig_method} == "GET" && {orig_uri} == "/api/v1/status"`
+    handle @status {
         reverse_proxy pinchflat:8945 {
             header_up X-Forwarded-Proto {scheme}
         }
@@ -67,7 +70,7 @@ api.example.com {
 }
 ```
 
-Keep this network private to the two containers. Pinchflat+ checks the socket peer against `API_PROXY_IP` and requires a single `X-Forwarded-Proto: https` header. Don't trust a shared Docker gateway or publish the backend port. A host proxy can share that gateway address with other processes. If you serve the app under a prefix, strip the prefix at the proxy so Pinchflat+ receives exactly `/api/v1/status`. Keep any UI routes behind their own authentication.
+Both API variables are required to enable access. Keep this network private to the two containers. Pinchflat+ checks the socket peer against `API_PROXY_IP` and requires a single `X-Forwarded-Proto: https` header. Don't trust a shared Docker gateway or publish the backend port. A host proxy can share that gateway address with other processes. For a prefix like `/pinchflat`, match the full original URI `/pinchflat/api/v1/status` and add `uri strip_prefix /pinchflat` inside the matched block before forwarding. Keep any UI routes behind their own authentication.
 
 ## Check access
 

@@ -36,7 +36,6 @@ defmodule PinchflatWeb.Api.Access do
   end
 
   defp parse_entry(_), do: invalid!()
-  defp parse_proxy(nil), do: nil
 
   defp parse_proxy(ip) when byte_size(ip) <= 45 do
     case :inet.parse_strict_address(:binary.bin_to_list(ip)) do

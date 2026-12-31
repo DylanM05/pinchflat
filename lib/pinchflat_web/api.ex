@@ -9,7 +9,13 @@ defmodule PinchflatWeb.Api do
   def init(opts), do: opts
 
   @impl true
-  def call(%{path_info: ["api" | _]} = conn, _) do
+  def call(%{path_info: [first | _]} = conn, _) do
+    if String.downcase(URI.decode(first), :ascii) == "api", do: handle_api(conn), else: conn
+  end
+
+  def call(conn, _), do: conn
+
+  defp handle_api(conn) do
     auth = get_req_header(conn, "authorization")
 
     conn =
@@ -23,8 +29,6 @@ defmodule PinchflatWeb.Api do
       config -> authorize(conn, auth, config)
     end
   end
-
-  def call(conn, _), do: conn
 
   defp authorize(conn, auth, config) do
     with true <- Access.allow?(:global, 600),
@@ -40,8 +44,8 @@ defmodule PinchflatWeb.Api do
   end
 
   defp transport(conn, proxy) do
+    # HTTP/2 can supply the scheme as request metadata even on cleartext sockets.
     case get_req_header(conn, "x-forwarded-proto") do
-      [] when conn.scheme == :https -> :ok
       ["https"] when not is_nil(proxy) -> if get_peer_data(conn).address == proxy, do: :ok, else: :insecure
       _ -> :insecure
     end
