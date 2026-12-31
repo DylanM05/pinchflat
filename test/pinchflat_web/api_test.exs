@@ -1,0 +1,140 @@
+defmodule PinchflatWeb.ApiTest do
+  use ExUnit.Case
+  import ExUnit.CaptureLog
+  import Plug.Conn
+  import Plug.Test
+
+  alias PinchflatWeb.Api.Access
+  alias PinchflatWeb.Endpoint
+
+  @token String.duplicate("ab", 32)
+  @second String.duplicate("cd", 32)
+  @path "/api/v1/status"
+  @peer {172, 30, 0, 2}
+
+  defp entry(token), do: Base.encode16(:crypto.hash(:sha256, token), case: :lower) <> "=status:read"
+
+  defp enable do
+    config = Access.configure(entry(@token) <> "," <> entry(@second), "172.30.0.2")
+    start_supervised!(%{id: Access, start: {GenServer, :start_link, [Access, config, []]}})
+  end
+
+  defp request(path \\ @path, token \\ @token) do
+    conn(:get, "https://example.test" <> path)
+    |> put_req_header("authorization", "Bearer " <> token)
+  end
+
+  defp check(conn, status) do
+    response = Endpoint.call(conn, Endpoint.init([]))
+    assert response.status == status
+    assert get_resp_header(response, "cache-control") == ["no-store"]
+    assert get_resp_header(response, "location") == []
+    assert get_req_header(response, "authorization") == []
+    assert response.halted
+    Jason.decode!(response.resp_body)
+  end
+
+  defp duplicate(conn, key, value), do: %{conn | req_headers: [{key, value} | conn.req_headers]}
+
+  test "disabled by default and invalid settings fail closed without printing credentials" do
+    assert Access.configure(nil, nil) == nil
+    check(request(), 404)
+    valid = entry(@token)
+
+    for bad <- [
+          "",
+          @token,
+          valid <> "+admin",
+          valid <> "+status:read",
+          valid <> "," <> valid,
+          Enum.join(List.duplicate(valid, 33), ",")
+        ] do
+      error = assert_raise ArgumentError, fn -> Access.configure(bad, nil) end
+      refute Exception.message(error) =~ @token
+    end
+
+    for bad <- ["", "172.30.0.0/24", "localhost", "127.1", "172.30.0.2,127.0.0.1"] do
+      assert_raise ArgumentError, fn -> Access.configure(valid, bad) end
+    end
+  end
+
+  test "only the canonical authenticated route returns a minimal response" do
+    enable()
+    assert check(request(), 200) == %{"status" => "ok", "api_version" => 1}
+
+    for path <- [@path <> ".json", @path <> "/", "/api/v1", "/api/v1/sources"] do
+      check(request(path), 404)
+    end
+
+    check(request(@path <> "?token=secret"), 400)
+    check(%{request() | method: "HEAD"}, 404)
+    check(%{request() | method: "POST"}, 404)
+    :ets.insert(Access, {:config, %{proxy: nil, tokens: [{:crypto.hash(:sha256, @token), []}]}})
+    check(request(), 403)
+  end
+
+  test "no browser or query credential fallback, ambiguous bearer headers fail" do
+    enable()
+    check(request() |> delete_req_header("authorization") |> put_req_header("cookie", "token=" <> @token), 401)
+    check(request(@path <> "?token=" <> @token) |> delete_req_header("authorization"), 401)
+    check(request() |> put_req_header("authorization", "Basic dGVzdA=="), 401)
+    check(duplicate(request(), "authorization", "Bearer " <> @token), 401)
+
+    for bad <- ["", String.duplicate("a", 64), @token <> " ", String.upcase(@token), @token <> ", Bearer " <> @token] do
+      assert check(request(@path, bad), 401) == %{"error" => "unauthorized"}
+    end
+  end
+
+  test "only an exact socket peer can assert HTTPS, even if remote_ip is rewritten" do
+    enable()
+    http = %{request() | scheme: :http, remote_ip: @peer}
+    check(http, 403)
+    forwarded = http |> put_req_header("x-forwarded-proto", "https") |> put_req_header("x-forwarded-for", "172.30.0.2")
+    check(forwarded, 403)
+    trusted = put_peer_data(forwarded, %{address: @peer, port: 1234, ssl_cert: nil})
+    check(trusted, 200)
+    check(duplicate(trusted, "x-forwarded-proto", "https"), 403)
+    check(put_req_header(trusted, "x-forwarded-proto", "https,http"), 403)
+    check(delete_req_header(trusted, "x-forwarded-proto"), 403)
+  end
+
+  test "rejects malformed bodies before parsing and keeps secrets out of request logs" do
+    enable()
+
+    logs =
+      capture_log([level: :debug], fn ->
+        check(request(), 200)
+        check(request(@path, @token <> "x"), 401)
+
+        conn(:post, "https://example.test/api/v1/status?token=" <> @token, "{invalid")
+        |> put_req_header("content-type", "application/json")
+        |> check(401)
+      end)
+
+    refute logs =~ @token
+  end
+
+  test "concurrent requests cannot overspend the client allowance" do
+    enable()
+
+    statuses =
+      1..100
+      |> Task.async_stream(fn _ -> Endpoint.call(request(), Endpoint.init([])).status end, max_concurrency: 16)
+      |> Enum.frequencies()
+
+    assert statuses == %{{:ok, 200} => 60, {:ok, 429} => 40}
+  end
+
+  test "limits authenticated clients separately and bounds unauthenticated traffic" do
+    pid = enable()
+    for _ <- 1..60, do: check(request(), 200)
+    check(request(), 429)
+    check(request(@path, @second), 200)
+    for _ <- 1..538, do: check(request(@path, "bad"), 401)
+    check(request(@path, "bad"), 429)
+    assert :ets.info(Access, :size) == 4
+    send(pid, :reset)
+    :sys.get_state(pid)
+    check(request(), 200)
+  end
+end

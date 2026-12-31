@@ -1,0 +1,83 @@
+# REST API
+
+The API is off by default. So far you can use `GET /api/v1/status` to check that Pinchflat+ is responding and your token works. It returns `{"status":"ok","api_version":1}`. Your browser login and podcast links don't grant API access.
+
+## Create a token
+
+Use a different token for each client. Run this in Bash on a trusted machine with OpenSSL.
+
+```bash
+token="$(openssl rand -hex 32)"
+digest="$(printf '%s' "$token" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+export API_TOKEN_DIGESTS="$digest=status:read"
+```
+
+Save `$token` in your client's secret store. Pinchflat+ only needs the digest of the 64 lowercase hex characters, with no trailing newline. Keep the token out of URLs, Compose files and logs.
+
+For multiple clients, separate entries with commas. Each entry looks like `digest=status:read`. You can add up to 32. The only permission available right now is `status:read`. A bad entry, duplicate digest or unknown permission stops startup.
+
+## Run behind HTTPS
+
+Here's an API-only example using [Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) and a [dedicated Compose network](https://docs.docker.com/compose/how-tos/networking/). It doesn't expose the web UI. Use your existing config and download folders and adjust the user ID. Choose an unused subnet. Only the proxy publishes ports.
+
+```yaml
+services:
+  pinchflat:
+    image: ghcr.io/dylanm05/pinchflat-plus:dev
+    user: '1000:1000'
+    environment:
+      API_TOKEN_DIGESTS: ${API_TOKEN_DIGESTS:?Set API_TOKEN_DIGESTS}
+      API_PROXY_IP: '172.30.0.2'
+    volumes:
+      - ./config:/config
+      - ./downloads:/downloads
+    networks: [api]
+  proxy:
+    image: caddy:2
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    networks:
+      api:
+        ipv4_address: 172.30.0.2
+networks:
+  api:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+volumes:
+  caddy_data:
+```
+
+Save this as `Caddyfile`. Replace `api.example.com` with your domain and point it at the proxy. Allow Caddy to obtain a certificate. Use HTTPS from the first request. An HTTP redirect can't protect a token you've already sent.
+
+```caddyfile
+api.example.com {
+    handle /api/v1/status {
+        reverse_proxy pinchflat:8945 {
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+    handle {
+        respond 404
+    }
+}
+```
+
+Keep this network private to the two containers. Pinchflat+ checks the socket peer against `API_PROXY_IP` and requires a single `X-Forwarded-Proto: https` header. Don't trust a shared Docker gateway or publish the backend port. A host proxy can share that gateway address with other processes. If you serve the app under a prefix, strip the prefix at the proxy so Pinchflat+ receives exactly `/api/v1/status`. Keep any UI routes behind their own authentication.
+
+## Check access
+
+Run `docker compose up -d` with the digest variable set. From the shell where you created the token, run
+
+```bash
+printf 'Authorization: Bearer %s\n' "$token" | curl --fail-with-body --header @- https://api.example.com/api/v1/status
+unset token
+```
+
+A missing or invalid token returns 401. Untrusted transport or missing permission returns 403. A disabled API returns 404. Query parameters aren't supported. Each instance allows 600 requests per minute across all clients, including rejected attempts, and 60 per token. On 429 wait 60 seconds. Set connection and request limits at your proxy too.
+
+To rotate a token, add the new digest, recreate the container, switch the client, then remove the old digest and recreate again. To disable the API, remove both API variables from Compose and recreate the container.
