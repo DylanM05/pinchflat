@@ -34,6 +34,25 @@ defmodule Pinchflat.Downloading.DiskGuard do
     GenServer.call(__MODULE__, :refresh, :infinity)
   end
 
+  def output_directories(outputs) do
+    for path when is_binary(path) <- outputs, Path.type(path) == :absolute, uniq: true do
+      # yt-dlp fills in dynamic path segments after startup.
+      directory = path |> Path.dirname() |> String.replace("%%", "%")
+      {:output, directory}
+    end
+  end
+
+  defp existing_parent(path) do
+    case File.stat(path) do
+      {:error, :enoent} ->
+        parent = Path.dirname(path)
+        if parent != path, do: existing_parent(parent), else: path
+
+      _ ->
+        path
+    end
+  end
+
   def writers(caller) do
     for {pid, ^caller, _} <- :ets.tab2list(__MODULE__), is_pid(pid), Process.alive?(pid), do: pid
   end
@@ -88,7 +107,7 @@ defmodule Pinchflat.Downloading.DiskGuard do
       Application.get_env(:pinchflat, :temp_download_directory)
     ]
 
-    directories = Enum.uniq(roots ++ paths) -- [nil]
+    directories = Enum.uniq(roots ++ List.flatten(paths)) -- [nil]
     floor = Application.fetch_env!(:pinchflat, :min_free_bytes)
     started = now()
     interval = if paths == [], do: 10_000, else: 1_000
@@ -96,7 +115,13 @@ defmodule Pinchflat.Downloading.DiskGuard do
     probe = Application.get_env(:pinchflat, :space_probe, &probe/1)
 
     results =
-      Task.Supervisor.async_stream_nolink(Pinchflat.YtDlp.PortSupervisor, directories, probe,
+      Task.Supervisor.async_stream_nolink(
+        Pinchflat.YtDlp.PortSupervisor,
+        directories,
+        fn
+          {:output, directory} -> probe.(existing_parent(directory))
+          directory -> probe.(directory)
+        end,
         timeout: 900,
         on_timeout: :kill_task,
         max_concurrency: 8

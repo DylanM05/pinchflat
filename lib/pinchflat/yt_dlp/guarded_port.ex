@@ -19,14 +19,18 @@ defmodule Pinchflat.YtDlp.GuardedPort do
       ])
 
     if is_integer(ms), do: Process.send_after(self(), :run_timeout, ms)
-    send(self(), :poll)
-    loop(port, caller, monitor, ref, %{sent: -1, ack: -1, ready: false, done: false, cancel: nil})
+    loop(port, caller, monitor, ref, %{sent: -1, ack: -1, forking: false, done: false, cancel: nil})
   end
 
   defp loop(port, caller, monitor, ref, state) do
     receive do
+      {^port, {:data, "F"}} when is_nil(state.cancel) ->
+        command(port, "F")
+        loop(port, caller, monitor, ref, %{state | forking: true})
+
       {^port, {:data, "R"}} ->
-        loop(port, caller, monitor, ref, %{state | ready: true})
+        send(self(), :poll)
+        loop(port, caller, monitor, ref, state)
 
       :poll when is_nil(state.cancel) and not state.done ->
         {generation, deadline} = DiskGuard.lease()
@@ -46,7 +50,7 @@ defmodule Pinchflat.YtDlp.GuardedPort do
         loop(port, caller, monitor, ref, %{state | done: true})
 
       {^port, {:exit_status, status}} ->
-        if state.ready and not state.done do
+        if state.forking and not state.done do
           Logger.error("Download controller exited without confirming cleanup. Holding slot until restart.")
           Process.sleep(:infinity)
         end

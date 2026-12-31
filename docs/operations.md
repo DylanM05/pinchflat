@@ -68,7 +68,7 @@ environment:
 
 At 10 GiB free or less, Pinchflat+ pauses active downloads, FFmpeg and staged copies. New downloads wait too. Free up space and they resume once every checked drive is above 10 GiB. If you paused the queue yourself, new downloads still wait for you to resume it.
 
-Pinchflat+ checks the media directory, `TEMP_DOWNLOAD_PATH` if set, and staged destinations as files are copied. Make sure those directories are accessible. If a check fails, downloads wait. The queue shows the pause and Apprise can notify you when it starts and ends.
+Pinchflat+ checks the media directory, `TEMP_DOWNLOAD_PATH` if set, and the nearest existing folder for known download, repair and staged copy paths. If yt-dlp changes the destination at runtime, a separate mount under that path can go undetected. Make sure those directories are accessible. If a check fails, downloads wait. The queue shows the pause and Apprise can notify you when it starts and ends.
 
 Leave some room for writes between checks. Pinchflat+ checks about once a second during downloads. A long pause can time out a connection and cause a retry. Paused downloads keep their worker slots and temporary files. To turn this off, remove `MIN_FREE_SPACE_GB` and recreate the container. It's off by default and requires the Linux image.
 

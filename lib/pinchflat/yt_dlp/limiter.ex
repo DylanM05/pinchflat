@@ -124,6 +124,7 @@ defmodule Pinchflat.YtDlp.Limiter do
   defp build_cmd_spec(command, args, opts) do
     %{
       command: command,
+      write_paths: opts[:write_paths],
       args: args,
       cd: Keyword.get_lazy(opts, :cd, fn -> Application.get_env(:pinchflat, :tmpfile_directory) end),
       stderr_to_stdout: Keyword.get(opts, :stderr_to_stdout, false),
@@ -255,7 +256,7 @@ defmodule Pinchflat.YtDlp.Limiter do
 
   defp run_port(caller_pid, ref, cmd_spec) do
     caller_mon = Process.monitor(caller_pid)
-    if cmd_spec.guarded, do: Pinchflat.Downloading.DiskGuard.attach(caller_pid)
+    if cmd_spec.guarded, do: Pinchflat.Downloading.DiskGuard.attach(caller_pid, cmd_spec.write_paths)
 
     if Process.alive?(caller_pid) do
       case remaining_run_ms(cmd_spec) do

@@ -59,6 +59,32 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
     refute_receive {:alert, _}
   end
 
+  @tag :tmp_dir
+  test "direct downloads and repairs check the nearest existing nested mount", %{tmp_dir: root, space: space} do
+    nested = Path.join(root, "archive")
+    File.mkdir_p!(nested)
+    Application.put_env(:pinchflat, :media_directory, root)
+
+    Application.put_env(:pinchflat, :space_probe, fn
+      ^nested -> Agent.get(space, & &1)
+      _ -> 200
+    end)
+
+    Agent.update(space, fn _ -> 100 end)
+
+    for output <- ["new/video.%(ext)s", "repair.%(ext)s"] do
+      DiskGuard.attach(self(), DiskGuard.output_directories([Path.join(nested, output)]))
+      refute DiskGuard.allowed?()
+    end
+
+    Agent.update(space, fn _ -> 101 end)
+    refresh()
+    assert DiskGuard.allowed?()
+    Agent.update(space, fn _ -> 99 end)
+    refresh()
+    refute DiskGuard.allowed?()
+  end
+
   test "unavailable scratch and hung probes block starts" do
     Application.put_env(:pinchflat, :temp_download_directory, "scratch")
 
@@ -159,6 +185,53 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
     test "controller handles expired grants, blocked output and launcher exit" do
       script = Path.expand("guarded_download_test.py", __DIR__)
       assert {_, 0} = System.cmd("python3", [script], stderr_to_stdout: true)
+    end
+
+    @tag :tmp_dir
+    test "a queued command gets the slot after cancelling a noisy writer on a nested mount", %{
+      tmp_dir: root,
+      space: space
+    } do
+      alias Pinchflat.YtDlp.Limiter
+      limiter = start_supervised!({Limiter, name: nil, limits: %{download: 1, background: 1}})
+      nested = Path.join(root, "nested")
+      File.mkdir_p!(nested)
+      Application.put_env(:pinchflat, :media_directory, root)
+      Application.put_env(:pinchflat, :temp_download_directory, root)
+
+      Application.put_env(:pinchflat, :space_probe, fn
+        ^nested -> Agent.get(space, & &1)
+        _ -> 200
+      end)
+
+      Agent.update(space, fn _ -> 100 end)
+      marker = Path.join(nested, "started")
+      parent = self()
+
+      caller =
+        Task.async(fn ->
+          Pinchflat.Downloading.StagedDownload.with_directory(fn dir ->
+            send(parent, {:scratch, dir})
+
+            Limiter.run(:download, "bash", ["-c", "touch started; head -c 131072 /dev/zero; sleep 60"],
+              limiter: limiter,
+              cd: nested,
+              write_paths: DiskGuard.output_directories([marker])
+            )
+          end)
+        end)
+
+      assert_receive {:scratch, dir}, 2000
+      assert_receive {:alert, true}, 2000
+      refute File.exists?(marker)
+      Agent.update(space, fn _ -> 110 end)
+      refresh()
+      eventually(fn -> File.exists?(marker) end)
+      next = Task.async(fn -> Limiter.run(:download, "echo", ["next"], limiter: limiter, cd: root) end)
+      assert Task.yield(next, 100) == nil
+      Task.shutdown(caller, :brutal_kill)
+      assert {"next\n", 0} = Task.await(next, 5000)
+      eventually(fn -> not File.exists?(dir) end)
     end
 
     test "probe returns available bytes" do
