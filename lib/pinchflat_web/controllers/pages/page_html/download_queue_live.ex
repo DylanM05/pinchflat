@@ -1,6 +1,7 @@
 defmodule Pinchflat.Pages.DownloadQueueLive do
   use PinchflatWeb, :live_view
 
+  alias Pinchflat.Downloading.DiskGuard
   alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Downloading.Progress
 
@@ -26,10 +27,7 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
 
   def handle_event(action, _, socket) when action in ["pause", "resume"] do
     if Oban.check_queue(queue: :media_fetching) do
-      case action do
-        "pause" -> Oban.pause_queue(queue: :media_fetching, local_only: true)
-        "resume" -> Oban.resume_queue(queue: :media_fetching, local_only: true)
-      end
+      DiskGuard.manual(action == "pause")
     end
 
     # Oban applies the queue signal asynchronously.
@@ -67,7 +65,8 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
         sum -> sum + round(rate)
       end
 
-    socket |> assign(state: state, progress: progress, speed: speed) |> assign(snapshot)
+    {manual, disk} = DiskGuard.status() || {snapshot.queue && snapshot.queue.paused, false}
+    socket |> assign(state: state, progress: progress, speed: speed, manual: manual, disk: disk) |> assign(snapshot)
   end
 
   defp sample(%{status: :downloading} = data) do

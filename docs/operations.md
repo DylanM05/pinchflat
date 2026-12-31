@@ -57,6 +57,24 @@ After the next fast scan, run `docker compose logs pinchflat` and look for `Fetc
 
 Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up -d pinchflat` again.
 
+## Pause downloads when space runs low
+
+Set these under the Pinchflat+ service in Compose, then recreate the container.
+
+```yaml
+environment:
+  MIN_FREE_SPACE_GB: '10'
+  DOWNLOAD_RESERVE_GB: '2'
+```
+
+This keeps a 10 GiB buffer and estimates 2 GiB per video. Allow twice the estimate for downloading and merging, plus another copy at the destination if you use `TEMP_DOWNLOAD_PATH`. With both paths on one drive, the first staged download in this example needs 16 GiB free. Raise the estimate for larger videos. It defaults to 1 GiB.
+
+Running downloads can finish. Pinchflat+ checks the drives every 30 seconds and waits for an extra 10% of the buffer before resuming. A manual pause stays in place. If the check fails, new downloads wait. Set up Apprise in Settings to get an alert when storage pauses or recovers.
+
+These estimates cover this instance only. Larger files and other apps can still fill a drive. Pinchflat+ checks space again before copying staged files. If there isn't room, it discards the temporary download and tries again later. Both directories need to exist and be accessible in the container. The check uses GNU `stat` and `timeout` in the Linux image.
+
+Remove `MIN_FREE_SPACE_GB` and recreate the container to turn this off. It's off by default.
+
 ## Limiting yt-dlp
 
 If downloads and scans running together use too much RAM, you can cap downloads and background work separately. Add this under the `pinchflat` service in your Compose file. If you already have an `environment` section, just add the two lines there.

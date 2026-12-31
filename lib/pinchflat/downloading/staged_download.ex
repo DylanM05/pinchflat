@@ -72,6 +72,10 @@ defmodule Pinchflat.Downloading.StagedDownload do
     temporary = Path.join(Path.dirname(destination), ".pinchflat-#{Ecto.UUID.generate()}.tmp")
 
     try do
+      if Pinchflat.Downloading.DiskGuard.enabled?() do
+        Pinchflat.Downloading.DiskGuard.before_copy!(destination, File.stat!(source).size)
+      end
+
       bytes = File.copy!(source, temporary)
 
       if bytes != File.stat!(source).size or bytes != File.stat!(temporary).size do

@@ -33,7 +33,14 @@ defmodule Pinchflat.YtDlp.Limiter do
     limiter = Keyword.get(opts, :limiter, __MODULE__)
     port_supervisor = Keyword.get(opts, :port_supervisor, Pinchflat.YtDlp.PortSupervisor)
     priority = if pool == :background, do: Keyword.get(opts, :priority, :normal), else: :normal
-    cmd_spec = build_cmd_spec(command, args, opts)
+
+    cmd_spec =
+      Map.put(
+        build_cmd_spec(command, args, opts),
+        :guarded,
+        pool == :download and Pinchflat.Downloading.DiskGuard.enabled?()
+      )
+
     wait_deadline = if cmd_spec.deadline, do: cmd_spec.deadline - cmd_spec.teardown_grace_ms
 
     if wait_deadline && wait_deadline <= now_ms() do
@@ -43,9 +50,18 @@ defmodule Pinchflat.YtDlp.Limiter do
       into = Keyword.get(opts, :into, "")
 
       case GenServer.call(limiter, {:acquire, pool, priority, self(), ref, cmd_spec, wait_deadline}, :infinity) do
-        {:ok, runner_pid} -> collect_from_runner(runner_pid, ref, into)
-        {:error, :timeout} -> {:error, :timeout}
-        :bypass -> run_unbounded(port_supervisor, ref, cmd_spec, into)
+        {:ok, runner_pid} ->
+          collect_from_runner(runner_pid, ref, into)
+
+        {:error, :timeout} ->
+          {:error, :timeout}
+
+        :bypass ->
+          if cmd_spec.guarded do
+            run_supervised(port_supervisor, ref, cmd_spec, into)
+          else
+            run_unbounded(port_supervisor, ref, cmd_spec, into)
+          end
       end
     end
   end
@@ -226,7 +242,9 @@ defmodule Pinchflat.YtDlp.Limiter do
     System.cmd(wrapper_path(), [cmd_spec.command | resolved_args], opts)
   end
 
-  defp run_unbounded(port_supervisor, ref, cmd_spec, into) do
+  defp run_unbounded(port_supervisor, ref, cmd_spec, into), do: run_supervised(port_supervisor, ref, cmd_spec, into)
+
+  defp run_supervised(port_supervisor, ref, cmd_spec, into) do
     {:ok, runner_pid} = start_port_runner(port_supervisor, self(), ref, cmd_spec)
     collect_from_runner(runner_pid, ref, into)
   end
@@ -237,6 +255,7 @@ defmodule Pinchflat.YtDlp.Limiter do
 
   defp run_port(caller_pid, ref, cmd_spec) do
     caller_mon = Process.monitor(caller_pid)
+    if cmd_spec.guarded, do: Pinchflat.Downloading.DiskGuard.attach(caller_pid)
 
     if Process.alive?(caller_pid) do
       case remaining_run_ms(cmd_spec) do
@@ -256,8 +275,9 @@ defmodule Pinchflat.YtDlp.Limiter do
 
     case open_port(wrapper_path(), port_opts) do
       {:ok, port} ->
+        guarded = cmd_spec.guarded
         timer_ref = if is_integer(run_ms), do: Process.send_after(self(), :run_timeout, run_ms)
-        port_loop(port, caller_pid, caller_mon, ref, timer_ref)
+        port_loop(port, caller_pid, caller_mon, ref, timer_ref, guarded)
 
       {:error, error} ->
         Process.demonitor(caller_mon, [:flush])
@@ -271,11 +291,11 @@ defmodule Pinchflat.YtDlp.Limiter do
     error in [ArgumentError, ErlangError] -> {:error, error}
   end
 
-  defp port_loop(port, caller_pid, caller_mon, ref, timer_ref) do
+  defp port_loop(port, caller_pid, caller_mon, ref, timer_ref, guarded) do
     receive do
       {^port, {:data, chunk}} ->
         send(caller_pid, {ref, {:data, chunk}})
-        port_loop(port, caller_pid, caller_mon, ref, timer_ref)
+        port_loop(port, caller_pid, caller_mon, ref, timer_ref, guarded)
 
       {^port, {:exit_status, status}} ->
         cancel_timer(timer_ref)
@@ -284,22 +304,23 @@ defmodule Pinchflat.YtDlp.Limiter do
 
       {:DOWN, ^caller_mon, :process, ^caller_pid, _reason} ->
         cancel_timer(timer_ref)
-        cancel_port_and_wait(port)
+        cancel_port_and_wait(port, guarded)
 
       :run_timeout ->
         Process.demonitor(caller_mon, [:flush])
-        cancel_port_and_wait(port)
+        cancel_port_and_wait(port, guarded)
         send(caller_pid, {ref, :timeout})
     end
   end
 
   # Signal cmd_wrapper.sh via newline without calling Port.close/1 so we keep
   # the slot occupied until {:exit_status, _} arrives after group teardown.
-  # If the OS wrapper ever hangs, the 5s safety cap closes the port and exits
-  # so a slot cannot leak forever.
-  defp cancel_port_and_wait(port) do
+  # Guarded writers must retain their reservation until the wrapper exits.
+  # Other commands retain the 5s safety cap.
+  defp cancel_port_and_wait(port, guarded) do
     signal_cancel(port)
-    wait_for_port_exit(port, now_ms() + @teardown_safety_cap_ms)
+    deadline = if guarded, do: :infinity, else: now_ms() + @teardown_safety_cap_ms
+    wait_for_port_exit(port, deadline)
   end
 
   defp signal_cancel(port) do
@@ -309,7 +330,7 @@ defmodule Pinchflat.YtDlp.Limiter do
   end
 
   defp wait_for_port_exit(port, deadline) do
-    remaining = max(deadline - now_ms(), 0)
+    remaining = if deadline == :infinity, do: :infinity, else: max(deadline - now_ms(), 0)
 
     receive do
       {^port, {:exit_status, _status}} -> :ok
