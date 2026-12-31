@@ -25,10 +25,10 @@ defmodule Pinchflat.Downloading.DiskGuard do
     if enabled?(), do: GenServer.call(__MODULE__, {:manual, pause}, :infinity), else: signal(pause)
   end
 
-  def with_space(run) do
+  def with_space(job_id \\ nil, run) do
     if enabled?() do
       try do
-        if GenServer.call(__MODULE__, :admit, :infinity), do: run.(), else: {:snooze, 60}
+        if GenServer.call(__MODULE__, {:admit, job_id}, :infinity), do: run.(), else: {:snooze, 60}
       catch
         :throw, :low_disk_space -> {:snooze, 60}
       after
@@ -42,9 +42,11 @@ defmodule Pinchflat.Downloading.DiskGuard do
   def before_copy!(destination, bytes) do
     if not GenServer.call(__MODULE__, {:copy, Path.dirname(destination), bytes}, :infinity),
       do: throw(:low_disk_space)
+
+    :ok
   end
 
-  # The port owner can outlive its caller during cancellation.
+  # Port owners and publishers can outlive their callers during cancellation.
   def attach(caller) do
     if enabled?(), do: GenServer.call(__MODULE__, {:attach, caller}, :infinity)
   end
@@ -57,7 +59,8 @@ defmodule Pinchflat.Downloading.DiskGuard do
 
   @impl true
   def handle_info(:check, floor) do
-    check(floor, :check)
+    drop_finished_jobs()
+    check(floor)
     Process.send_after(self(), :check, 30_000)
     {:noreply, floor}
   end
@@ -78,44 +81,75 @@ defmodule Pinchflat.Downloading.DiskGuard do
     {:reply, :ok, floor}
   end
 
-  def handle_call(request, {pid, _}, floor) do
-    allowed = check(floor, request, pid)
-    if allowed and request == :admit, do: :ets.insert(__MODULE__, {pid, make_ref(), budget()})
+  def handle_call({:admit, job_id}, {pid, _}, floor) do
+    allowed = check(floor)
+
+    if allowed do
+      key = {:retry, job_id}
+      bytes = :ets.lookup_element(__MODULE__, key, 2, budget())
+      :ets.insert(__MODULE__, {pid, {job_id, make_ref()}, bytes})
+      :ets.delete(__MODULE__, key)
+    end
+
     {:reply, allowed, floor}
   end
 
-  defp check(floor, request, pid \\ nil) do
-    {manual, paused} = :ets.lookup_element(__MODULE__, :pause, 2, {false, false})
-    active = reservations()
-    dest = Application.fetch_env!(:pinchflat, :media_directory)
-    staging = Application.get_env(:pinchflat, :temp_download_directory)
-    probe = Application.get_env(:pinchflat, :space_probe, &probe/1)
+  def handle_call({:copy, directory, size}, {pid, _}, floor) do
+    [{_, {job_id, _} = ref, estimate}] = :ets.lookup(__MODULE__, pid)
+    others = reservations() |> Map.delete(ref) |> Map.values() |> Enum.sum()
+    scratch = staging_space()
 
     allowed =
-      case request do
-        {:copy, directory, size} ->
-          ref = :ets.lookup_element(__MODULE__, pid, 2, nil)
-          others = active |> Map.delete(ref) |> Map.values() |> Enum.sum()
-
-          with {_, free} <- probe.(directory),
-               true <- free >= floor + size + others * 3 do
-            :ets.update_element(__MODULE__, pid, {3, max(size, budget())})
-          else
-            _ -> false
-          end
-
-        _ ->
-          target = probe.(dest)
-          scratch = if staging, do: probe.(staging)
-          fits?(target, scratch, floor, Enum.sum(Map.values(active)) + budget(), paused)
+      with {device, free} <- probe_space(directory),
+           true <- scratch != :unknown do
+        multiplier = if match?({^device, _}, scratch), do: 3, else: 1
+        free >= floor + size + others * multiplier
+      else
+        _ -> false
       end
 
-    if request == :admit or request == :check or not allowed do
-      set_pause(manual, not allowed)
+    if allowed do
+      :ets.update_element(__MODULE__, pid, {3, max(size, estimate)})
+    else
+      :ets.insert(__MODULE__, {{:retry, job_id}, max(size, estimate)})
+      {manual, _} = status()
+      set_pause(manual, true)
     end
 
-    allowed and (not manual or is_tuple(request))
+    {:reply, allowed, floor}
   end
+
+  defp check(floor) do
+    {manual, paused} = :ets.lookup_element(__MODULE__, :pause, 2, {false, false})
+    active = reservations()
+    target = probe_space(Application.fetch_env!(:pinchflat, :media_directory))
+
+    # Recovery must leave room for the largest rejected job, even before Oban retries it.
+    pending =
+      for [bytes] <- :ets.match(__MODULE__, {{:retry, :_}, :"$1"}), reduce: budget() do
+        largest -> max(bytes, largest)
+      end
+
+    required = Enum.sum(Map.values(active)) + pending
+    allowed = fits?(target, staging_space(), floor, required, paused)
+    set_pause(manual, not allowed)
+    allowed and not manual
+  end
+
+  defp drop_finished_jobs do
+    for [id] when is_integer(id) <- :ets.match(__MODULE__, {{:retry, :"$1"}, :_}) do
+      case Pinchflat.Repo.get(Oban.Job, id) do
+        %{state: state} when state in ~w(available executing retryable scheduled) -> :ok
+        _ -> :ets.delete(__MODULE__, {:retry, id})
+      end
+    end
+  end
+
+  defp staging_space do
+    if path = Application.get_env(:pinchflat, :temp_download_directory), do: probe_space(path)
+  end
+
+  defp probe_space(path), do: Application.get_env(:pinchflat, :space_probe, &probe/1).(path)
 
   defp budget, do: Application.get_env(:pinchflat, :download_budget_bytes, 1_073_741_824)
 

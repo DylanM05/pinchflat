@@ -4,6 +4,8 @@ defmodule Pinchflat.Downloading.StagedDownload do
   Indexing and path prediction always use the media directory.
   """
 
+  alias Pinchflat.Downloading.DiskGuard
+
   def with_directory(run) do
     case Application.get_env(:pinchflat, :temp_download_directory) do
       nil -> run.(nil)
@@ -69,14 +71,35 @@ defmodule Pinchflat.Downloading.StagedDownload do
 
   # Cross-device moves must not expose a partial video under its final name.
   defp publish_file(source, destination, link \\ nil) do
+    if DiskGuard.enabled?() do
+      DiskGuard.before_copy!(destination, File.stat!(source).size)
+      caller = self()
+
+      task =
+        Task.Supervisor.async_nolink(Pinchflat.YtDlp.PortSupervisor, fn ->
+          try do
+            DiskGuard.attach(caller)
+            if Process.alive?(caller), do: copy_and_install(source, destination, link, caller)
+          rescue
+            error in [File.Error, File.CopyError, File.RenameError] -> {:error, error}
+          end
+        end)
+
+      case Task.await(task, :infinity) do
+        {:error, error} -> raise error
+        result -> result
+      end
+    else
+      copy_and_install(source, destination, link, self())
+    end
+  end
+
+  defp copy_and_install(source, destination, link, caller) do
     temporary = Path.join(Path.dirname(destination), ".pinchflat-#{Ecto.UUID.generate()}.tmp")
 
     try do
-      if Pinchflat.Downloading.DiskGuard.enabled?() do
-        Pinchflat.Downloading.DiskGuard.before_copy!(destination, File.stat!(source).size)
-      end
-
-      bytes = File.copy!(source, temporary)
+      copy = Application.get_env(:pinchflat, :staged_copy, &File.copy!/2)
+      bytes = copy.(source, temporary)
 
       if bytes != File.stat!(source).size or bytes != File.stat!(temporary).size do
         raise File.Error, reason: :eio, action: "verify copy", path: destination
@@ -85,7 +108,9 @@ defmodule Pinchflat.Downloading.StagedDownload do
       # Two paths can alias the same file on a share. Serialize just the final
       # placement in this instance, leaving the large copies concurrent.
       install = fn ->
-        if link, do: install_once!(temporary, destination, link), else: File.rename!(temporary, destination)
+        if Process.alive?(caller) do
+          if link, do: install_once!(temporary, destination, link), else: File.rename!(temporary, destination)
+        end
       end
 
       :global.trans({__MODULE__, self()}, install, [node()])
