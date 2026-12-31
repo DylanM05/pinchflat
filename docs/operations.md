@@ -71,7 +71,7 @@ This keeps a 10 GiB buffer and estimates 2 GiB per video. Allow twice the estima
 
 Running downloads can finish. Pinchflat+ checks the drives every 30 seconds and waits for an extra 10% of the buffer before resuming. A manual pause stays in place. If the check fails, new downloads wait. Set up Apprise in Settings to get an alert when storage pauses or recovers.
 
-These estimates cover this instance only. Larger files and other apps can still fill a drive. Pinchflat+ checks space again before copying staged files. If there isn't room, it discards the temporary download and waits for enough space for the measured size before retrying. Removing the waiting job clears that requirement on the next check. Restarting the container clears these estimates. Both directories need to exist and be accessible in the container. The check uses GNU `stat` and `timeout` in the Linux image.
+These estimates cover this instance only. Larger files and other apps can still fill a drive. With this setting enabled, downloads can run together but staged files are copied to their final location one download at a time. Pinchflat+ checks free space again at the destination before each copy. If there isn't room, it discards the temporary download and waits for enough space for the measured size before retrying. Removing the waiting job clears that requirement on the next check. Restarting the container clears these estimates. Both directories need to exist and be accessible in the container. The check uses GNU `stat` and `timeout` in the Linux image.
 
 Remove `MIN_FREE_SPACE_GB` and recreate the container to turn this off. It's off by default.
 

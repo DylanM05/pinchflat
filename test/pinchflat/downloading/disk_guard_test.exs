@@ -146,35 +146,91 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
     assert {:snooze, 60} = Pinchflat.Downloading.MediaDownloadWorker.perform(job)
   end
 
-  test "two admitted writers fit exactly on separate drives" do
-    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
+  @tag :tmp_dir
+  test "split drives count partial and completed copies only once", %{tmp_dir: tmp, space: space} do
+    parent = self()
+    staging = Path.join(tmp, "scratch")
+    media = Path.join(tmp, "media")
+    File.mkdir_p!(staging)
+    old = Application.fetch_env!(:pinchflat, :media_directory)
 
-    Application.put_env(:pinchflat, :space_probe, fn
-      "scratch" -> {:scratch, 140}
-      _ -> {:dest, 120}
+    on_exit(fn ->
+      Application.put_env(:pinchflat, :media_directory, old)
+      Application.delete_env(:pinchflat, :staged_copy)
     end)
 
-    parent = self()
+    Agent.update(space, fn _ -> {:dest, 120} end)
+    Application.put_env(:pinchflat, :media_directory, media)
+    Application.put_env(:pinchflat, :temp_download_directory, staging)
 
-    tasks =
-      for _ <- 1..2 do
-        Task.async(fn ->
-          DiskGuard.with_space(fn ->
-            send(parent, {:ready, self()})
+    Application.put_env(:pinchflat, :space_probe, fn
+      ^staging -> {:scratch, 140}
+      _ -> Agent.get(space, & &1)
+    end)
+
+    Application.put_env(:pinchflat, :staged_copy, fn src, dest ->
+      if Path.basename(src) == "first" do
+        File.open!(src, [:read, :binary], fn input ->
+          File.open!(dest, [:write, :binary], fn output ->
+            5 = File.copy!(input, output, 5)
+            Agent.update(space, fn _ -> {:dest, 115} end)
+            send(parent, {:partial, self()})
 
             receive do
-              :publish -> DiskGuard.before_copy!("video", 10)
+              :continue -> 5 = File.copy!(input, output)
             end
 
-            :ok
+            Agent.update(space, fn _ -> {:dest, 110} end)
+            10
+          end)
+        end)
+      else
+        File.copy!(src, dest)
+      end
+    end)
+
+    [first, second] =
+      for name <- ["first", "second"] do
+        source = Path.join(staging, name)
+        File.write!(source, "1234567890")
+
+        Task.async(fn ->
+          DiskGuard.with_space(fn ->
+            send(parent, :ready)
+
+            receive do
+              :publish ->
+                Pinchflat.Downloading.StagedDownload.publish!(%{"filepath" => source}, staging_directory: staging)
+            end
+
+            send(parent, {:published, name})
+
+            receive do
+              :finish -> :ok
+            end
           end)
         end)
       end
 
-    for _ <- tasks, do: assert_receive({:ready, _}, 1000)
-    for task <- tasks, do: send(task.pid, :publish)
-    assert Task.await_many(tasks) == [:ok, :ok]
+    for _ <- 1..2, do: assert_receive(:ready, 1000)
+    send(first.pid, :publish)
+    assert_receive {:partial, owner}, 2000
+    send(second.pid, :publish)
     refute_receive {:alert, _}
+    send(owner, :continue)
+    assert_receive {:published, "first"}, 2000
+    assert_receive {:published, "second"}, 5000
+    for task <- [first, second], do: send(task.pid, :finish)
+    assert Task.await_many([first, second]) == [:ok, :ok]
+    assert File.read!(Path.join(media, "second")) == "1234567890"
+    refute_receive {:alert, _}
+  end
+
+  test "a cancelled caller with no reservation cannot crash the monitor" do
+    guard = Process.whereis(DiskGuard)
+    assert catch_throw(DiskGuard.before_copy!("file", 10)) == :low_disk_space
+    assert Process.whereis(DiskGuard) == guard
+    assert :ok = DiskGuard.with_space(fn -> :ok end)
   end
 
   test "a rejected copy keeps its observed requirement across checks and restart", %{space: space} do
@@ -182,10 +238,11 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
 
     Application.put_env(:pinchflat, :space_probe, fn
       "scratch" -> {:scratch, 300}
-      _ -> Agent.get(space, & &1)
+      "nested" -> Agent.get(space, & &1)
+      _ -> {:root, 300}
     end)
 
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> DiskGuard.before_copy!("video", 45) end)
+    assert {:snooze, 60} = DiskGuard.with_space(fn -> DiskGuard.before_copy!("nested/video", 45) end)
     assert_receive {:alert, true}
     stop_supervised!(DiskGuard)
     start_supervised!(DiskGuard)
@@ -196,7 +253,7 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
 
     refute_receive {:alert, _}
     Agent.update(space, fn _ -> {:disk, 155} end)
-    assert :ok = DiskGuard.with_space(fn -> DiskGuard.before_copy!("video", 45) end)
+    assert :ok = DiskGuard.with_space(fn -> DiskGuard.before_copy!("nested/video", 45) end)
     assert_receive {:alert, false}
   end
 

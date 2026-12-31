@@ -46,6 +46,12 @@ defmodule Pinchflat.Downloading.DiskGuard do
     :ok
   end
 
+  # The publisher has finished cleanup. Its caller may still be updating metadata.
+  def published(caller) do
+    :ets.delete(__MODULE__, caller)
+    :ets.delete(__MODULE__, self())
+  end
+
   # Port owners and publishers can outlive their callers during cancellation.
   def attach(caller) do
     if enabled?(), do: GenServer.call(__MODULE__, {:attach, caller}, :infinity)
@@ -86,7 +92,7 @@ defmodule Pinchflat.Downloading.DiskGuard do
 
     if allowed do
       key = {:retry, job_id}
-      bytes = :ets.lookup_element(__MODULE__, key, 2, budget())
+      {_, bytes} = :ets.lookup_element(__MODULE__, key, 2, {nil, budget()})
       :ets.insert(__MODULE__, {pid, {job_id, make_ref()}, bytes})
       :ets.delete(__MODULE__, key)
     end
@@ -95,7 +101,13 @@ defmodule Pinchflat.Downloading.DiskGuard do
   end
 
   def handle_call({:copy, directory, size}, {pid, _}, floor) do
-    [{_, {job_id, _} = ref, estimate}] = :ets.lookup(__MODULE__, pid)
+    case :ets.lookup(__MODULE__, pid) do
+      [{_, ref, estimate}] -> {:reply, reserve_copy(pid, ref, estimate, directory, size, floor), floor}
+      [] -> {:reply, false, floor}
+    end
+  end
+
+  defp reserve_copy(pid, {job_id, _} = ref, estimate, directory, size, floor) do
     others = reservations() |> Map.delete(ref) |> Map.values() |> Enum.sum()
     scratch = staging_space()
 
@@ -111,12 +123,12 @@ defmodule Pinchflat.Downloading.DiskGuard do
     if allowed do
       :ets.update_element(__MODULE__, pid, {3, max(size, estimate)})
     else
-      :ets.insert(__MODULE__, {{:retry, job_id}, max(size, estimate)})
+      :ets.insert(__MODULE__, {{:retry, job_id}, {directory, max(size, estimate)}})
       {manual, _} = status()
       set_pause(manual, true)
     end
 
-    {:reply, allowed, floor}
+    allowed
   end
 
   defp check(floor) do
@@ -124,14 +136,16 @@ defmodule Pinchflat.Downloading.DiskGuard do
     active = reservations()
     target = probe_space(Application.fetch_env!(:pinchflat, :media_directory))
 
-    # Recovery must leave room for the largest rejected job, even before Oban retries it.
-    pending =
-      for [bytes] <- :ets.match(__MODULE__, {{:retry, :_}, :"$1"}), reduce: budget() do
-        largest -> max(bytes, largest)
-      end
+    scratch = staging_space()
+    reserved = Enum.sum(Map.values(active))
 
-    required = Enum.sum(Map.values(active)) + pending
-    allowed = fits?(target, staging_space(), floor, required, paused)
+    # A source may publish to a nested mount with less room than the media root.
+    allowed =
+      fits?(target, scratch, floor, reserved + budget(), paused) and
+        Enum.all?(:ets.match(__MODULE__, {{:retry, :_}, :"$1"}), fn [{directory, size}] ->
+          fits?(probe_space(directory), scratch, floor, reserved + size, paused)
+        end)
+
     set_pause(manual, not allowed)
     allowed and not manual
   end

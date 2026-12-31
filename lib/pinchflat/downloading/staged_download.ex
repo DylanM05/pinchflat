@@ -44,12 +44,18 @@ defmodule Pinchflat.Downloading.StagedDownload do
       destination = relocate(source, directory, media_dir())
       File.mkdir_p!(Path.dirname(destination))
 
-      publish_sidecars(source, destination)
       preserve = opts[:overwrite_behaviour] == :no_force_overwrites
+      caller = self()
 
-      unless preserve and File.regular?(destination) do
-        publish_file(source, destination, if(preserve, do: link))
+      publish = fn ->
+        publish_sidecars(source, destination, caller)
+
+        unless preserve and File.regular?(destination) do
+          publish_file(source, destination, if(preserve, do: link), caller)
+        end
       end
+
+      if DiskGuard.enabled?(), do: guarded_publish(caller, publish), else: publish.()
 
       final_paths(metadata, directory)
     else
@@ -57,7 +63,39 @@ defmodule Pinchflat.Downloading.StagedDownload do
     end
   end
 
-  defp publish_sidecars(source, destination) do
+  # Let a competing publisher finish before measuring free space. Its partial
+  # copy would otherwise count both as used space and as a full reservation.
+  defp guarded_publish(caller, publish) do
+    task =
+      Task.Supervisor.async_nolink(Pinchflat.YtDlp.PortSupervisor, fn ->
+        DiskGuard.attach(caller)
+
+        :global.trans(
+          {DiskGuard, self()},
+          fn ->
+            try do
+              if Process.alive?(caller), do: publish.()
+              :ok
+            rescue
+              error in [File.Error, File.CopyError, File.RenameError] -> {:error, error}
+            catch
+              :throw, :low_disk_space -> :low_disk_space
+            after
+              DiskGuard.published(caller)
+            end
+          end,
+          [node()]
+        )
+      end)
+
+    case Task.await(task, :infinity) do
+      :ok -> :ok
+      :low_disk_space -> throw(:low_disk_space)
+      {:error, error} -> raise error
+    end
+  end
+
+  defp publish_sidecars(source, destination, caller) do
     parent = Path.dirname(source)
     stem = Path.basename(Path.rootname(source))
 
@@ -65,36 +103,17 @@ defmodule Pinchflat.Downloading.StagedDownload do
         name != Path.basename(source),
         String.starts_with?(name, [stem <> ".", stem <> "-thumb."]),
         not String.ends_with?(name, [".part", ".ytdl", ".tmp"]) do
-      publish_file(Path.join(parent, name), Path.join(Path.dirname(destination), name))
+      publish_file(Path.join(parent, name), Path.join(Path.dirname(destination), name), nil, caller)
     end
   end
 
   # Cross-device moves must not expose a partial video under its final name.
-  defp publish_file(source, destination, link \\ nil) do
+  defp publish_file(source, destination, link, caller) do
     if DiskGuard.enabled?() do
+      unless Process.alive?(caller), do: throw(:low_disk_space)
       DiskGuard.before_copy!(destination, File.stat!(source).size)
-      caller = self()
-
-      task =
-        Task.Supervisor.async_nolink(Pinchflat.YtDlp.PortSupervisor, fn ->
-          try do
-            DiskGuard.attach(caller)
-            if Process.alive?(caller), do: copy_and_install(source, destination, link, caller)
-          rescue
-            error in [File.Error, File.CopyError, File.RenameError] -> {:error, error}
-          end
-        end)
-
-      case Task.await(task, :infinity) do
-        {:error, error} -> raise error
-        result -> result
-      end
-    else
-      copy_and_install(source, destination, link, self())
     end
-  end
 
-  defp copy_and_install(source, destination, link, caller) do
     temporary = Path.join(Path.dirname(destination), ".pinchflat-#{Ecto.UUID.generate()}.tmp")
 
     try do
@@ -105,8 +124,7 @@ defmodule Pinchflat.Downloading.StagedDownload do
         raise File.Error, reason: :eio, action: "verify copy", path: destination
       end
 
-      # Two paths can alias the same file on a share. Serialize just the final
-      # placement in this instance, leaving the large copies concurrent.
+      # Two paths can alias the same file on a share. Serialize final placement.
       install = fn ->
         if Process.alive?(caller) do
           if link, do: install_once!(temporary, destination, link), else: File.rename!(temporary, destination)
