@@ -101,7 +101,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   """
   @impl Oban.Worker
   def perform(%Oban.Job{id: job_id, args: %{"id" => media_item_id} = args}) do
-    DiskGuard.with_space(job_id, fn -> perform_download(job_id, media_item_id, args) end)
+    DiskGuard.with_space(fn -> perform_download(job_id, media_item_id, args) end)
   end
 
   defp perform_download(job_id, media_item_id, args) do

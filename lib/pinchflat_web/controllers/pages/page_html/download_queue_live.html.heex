@@ -1,7 +1,7 @@
 <section id="download-queue" phx-hook="RefreshVisible" class="space-y-4">
   <p :if={@message} role="status" class="text-sm text-white">{@message}</p>
   <p :if={@disk} role="status" class="text-sm text-amber-400">
-    New downloads are waiting for free space. Check the download and staging drives. Pinchflat+ checks again every 30 seconds.
+    Downloads paused. Free space is low or unavailable on the download or staging drive.
   </p>
   <p :if={@manual} class="text-sm text-amber-400">
     Queue paused. Running downloads will finish. New downloads will wait until you resume or restart.
@@ -45,6 +45,7 @@
         <div class="truncate text-sm">
           {job.source} · {case sample do
             nil -> "Preparing"
+            %{status: :paused} -> "Paused for storage"
             %{status: :finished} -> "Processing stream"
             %{status: :waiting} -> "Waiting for data"
             _ -> "Downloading"

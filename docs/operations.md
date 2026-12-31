@@ -59,21 +59,18 @@ Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up
 
 ## Pause downloads when space runs low
 
-Set these under the Pinchflat+ service in Compose, then recreate the container.
+Set `MIN_FREE_SPACE_GB` under the Pinchflat+ service in Compose and recreate the container.
 
 ```yaml
 environment:
   MIN_FREE_SPACE_GB: '10'
-  DOWNLOAD_RESERVE_GB: '2'
 ```
 
-This keeps a 10 GiB buffer and estimates 2 GiB per video. Allow twice the estimate for downloading and merging, plus another copy at the destination if you use `TEMP_DOWNLOAD_PATH`. With both paths on one drive, the first staged download in this example needs 16 GiB free. Raise the estimate for larger videos. It defaults to 1 GiB.
+At 10 GiB free or less, Pinchflat+ pauses active downloads, FFmpeg and staged copies. New downloads wait too. Free up space and they resume once every checked drive is above 10 GiB. If you paused the queue yourself, new downloads still wait for you to resume it.
 
-Running downloads can finish. Pinchflat+ checks the drives every 30 seconds and waits for an extra 10% of the buffer before resuming. A manual pause stays in place. If the check fails, new downloads wait. Set up Apprise in Settings to get an alert when storage pauses or recovers.
+Pinchflat+ checks the media directory, `TEMP_DOWNLOAD_PATH` if set, and staged destinations as files are copied. Make sure those directories are accessible. If a check fails, downloads wait. The queue shows the pause and Apprise can notify you when it starts and ends.
 
-These estimates cover this instance only. Larger files and other apps can still fill a drive. With this setting enabled, downloads can run together but staged files are copied to their final location one download at a time. Pinchflat+ checks free space again at the destination before each copy. If there isn't room, it discards the temporary download and waits for enough space for the measured size before retrying. Removing the waiting job clears that requirement on the next check. Restarting the container clears these estimates. Both directories need to exist and be accessible in the container. The check uses GNU `stat` and `timeout` in the Linux image.
-
-Remove `MIN_FREE_SPACE_GB` and recreate the container to turn this off. It's off by default.
+Leave some room for writes between checks. Pinchflat+ checks about once a second during downloads. A long pause can time out a connection and cause a retry. Paused downloads keep their worker slots and temporary files. To turn this off, remove `MIN_FREE_SPACE_GB` and recreate the container. It's off by default and requires the Linux image.
 
 ## Limiting yt-dlp
 

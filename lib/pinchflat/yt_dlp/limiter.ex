@@ -265,6 +265,11 @@ defmodule Pinchflat.YtDlp.Limiter do
     end
   end
 
+  defp execute_port(caller, monitor, ref, %{guarded: true} = spec, ms) do
+    args = resolve_args(spec.args, ms)
+    Pinchflat.YtDlp.GuardedPort.run(caller, monitor, ref, spec, args, ms)
+  end
+
   defp execute_port(caller_pid, caller_mon, ref, cmd_spec, run_ms) do
     resolved_args = resolve_args(cmd_spec.args, run_ms)
 
@@ -275,9 +280,8 @@ defmodule Pinchflat.YtDlp.Limiter do
 
     case open_port(wrapper_path(), port_opts) do
       {:ok, port} ->
-        guarded = cmd_spec.guarded
         timer_ref = if is_integer(run_ms), do: Process.send_after(self(), :run_timeout, run_ms)
-        port_loop(port, caller_pid, caller_mon, ref, timer_ref, guarded)
+        port_loop(port, caller_pid, caller_mon, ref, timer_ref)
 
       {:error, error} ->
         Process.demonitor(caller_mon, [:flush])
@@ -291,11 +295,11 @@ defmodule Pinchflat.YtDlp.Limiter do
     error in [ArgumentError, ErlangError] -> {:error, error}
   end
 
-  defp port_loop(port, caller_pid, caller_mon, ref, timer_ref, guarded) do
+  defp port_loop(port, caller_pid, caller_mon, ref, timer_ref) do
     receive do
       {^port, {:data, chunk}} ->
         send(caller_pid, {ref, {:data, chunk}})
-        port_loop(port, caller_pid, caller_mon, ref, timer_ref, guarded)
+        port_loop(port, caller_pid, caller_mon, ref, timer_ref)
 
       {^port, {:exit_status, status}} ->
         cancel_timer(timer_ref)
@@ -304,23 +308,22 @@ defmodule Pinchflat.YtDlp.Limiter do
 
       {:DOWN, ^caller_mon, :process, ^caller_pid, _reason} ->
         cancel_timer(timer_ref)
-        cancel_port_and_wait(port, guarded)
+        cancel_port_and_wait(port)
 
       :run_timeout ->
         Process.demonitor(caller_mon, [:flush])
-        cancel_port_and_wait(port, guarded)
+        cancel_port_and_wait(port)
         send(caller_pid, {ref, :timeout})
     end
   end
 
   # Signal cmd_wrapper.sh via newline without calling Port.close/1 so we keep
   # the slot occupied until {:exit_status, _} arrives after group teardown.
-  # Guarded writers must retain their reservation until the wrapper exits.
-  # Other commands retain the 5s safety cap.
-  defp cancel_port_and_wait(port, guarded) do
+  # If the OS wrapper ever hangs, the 5s safety cap closes the port and exits
+  # so a slot cannot leak forever.
+  defp cancel_port_and_wait(port) do
     signal_cancel(port)
-    deadline = if guarded, do: :infinity, else: now_ms() + @teardown_safety_cap_ms
-    wait_for_port_exit(port, deadline)
+    wait_for_port_exit(port, now_ms() + @teardown_safety_cap_ms)
   end
 
   defp signal_cancel(port) do
@@ -330,7 +333,7 @@ defmodule Pinchflat.YtDlp.Limiter do
   end
 
   defp wait_for_port_exit(port, deadline) do
-    remaining = if deadline == :infinity, do: :infinity, else: max(deadline - now_ms(), 0)
+    remaining = max(deadline - now_ms(), 0)
 
     receive do
       {^port, {:exit_status, _status}} -> :ok

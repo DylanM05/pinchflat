@@ -5,7 +5,7 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
 
   setup do
     parent = self()
-    {:ok, space} = Agent.start_link(fn -> {:disk, 130} end)
+    {:ok, space} = Agent.start_link(fn -> 130 end)
 
     opts = [
       disk_notifier: fn paused ->
@@ -13,7 +13,7 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
         {:error, :unreachable}
       end,
       min_free_bytes: 100,
-      download_budget_bytes: 10,
+      media_directory: File.cwd!(),
       temp_download_directory: nil,
       space_probe: fn _ -> Agent.get(space, & &1) end
     ]
@@ -32,386 +32,176 @@ defmodule Pinchflat.Downloading.DiskGuardTest do
 
     DiskGuard.init_ledger()
     start_supervised!(DiskGuard)
+    refresh()
     %{space: space}
   end
 
-  test "separate volumes need room for a merge and final copy, shared ones need both" do
-    assert DiskGuard.fits?({:a, 110}, {:b, 120}, 100, 10, false)
-    refute DiskGuard.fits?({:a, 110}, {:b, 119}, 100, 10, false)
-    refute DiskGuard.fits?({:a, 109}, {:b, 120}, 100, 10, false)
-    refute DiskGuard.fits?({:a, 129}, {:a, 129}, 100, 10, false)
-    assert DiskGuard.fits?({:a, 130}, {:a, 130}, 100, 10, false)
-    refute DiskGuard.fits?({:a, 130}, :unknown, 100, 10, false)
-  end
+  defp refresh, do: GenServer.call(DiskGuard, :refresh)
 
-  test "recovery leaves the manual pause alone and sends one alert per transition", %{space: space} do
-    Agent.update(space, fn _ -> :unknown end)
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
-    assert_receive {:alert, true}
+  test "pause at equality and resume one byte above without clearing manual intent", %{space: space} do
+    Agent.update(space, fn _ -> 100 end)
+    refresh()
+    assert_receive {:alert, true}, 1000
+    assert {:snooze, 60} = Pinchflat.Downloading.MediaDownloadWorker.perform(%Oban.Job{args: %{"id" => -1}})
     DiskGuard.manual(true)
-    Agent.update(space, fn _ -> {:disk, 129} end)
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
+    stop_supervised!(DiskGuard)
+    refute DiskGuard.allowed?()
+    start_supervised!(DiskGuard)
+    refresh()
     assert DiskGuard.status() == {true, true}
-    Agent.update(space, fn _ -> {:disk, 130} end)
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
-    assert_receive {:alert, false}
+    Agent.update(space, fn _ -> 101 end)
+    refresh()
+    assert_receive {:alert, false}, 1000
     assert DiskGuard.status() == {true, false}
+    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
     DiskGuard.manual(false)
     assert :ok = DiskGuard.with_space(fn -> :ok end)
     refute_receive {:alert, _}
   end
 
-  test "the reservation survives guard restart and worker death until the port owner exits" do
+  test "unavailable scratch and hung probes block starts" do
+    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
+
+    Application.put_env(:pinchflat, :space_probe, fn
+      "scratch" -> :unknown
+      _ -> 110
+    end)
+
+    refresh()
+    refute DiskGuard.allowed?()
+    Application.put_env(:pinchflat, :space_probe, fn _ -> Process.sleep(:infinity) end)
+    refresh()
+    refute DiskGuard.allowed?()
+  end
+
+  @tag :tmp_dir
+  test "cancellation during a nested destination pause removes scratch", %{tmp_dir: root} do
     parent = self()
+    media = Path.join(root, "media")
+    nested = Path.join(media, "nested")
+    Application.put_env(:pinchflat, :media_directory, media)
+    Application.put_env(:pinchflat, :temp_download_directory, root)
 
-    worker =
-      spawn(fn ->
-        DiskGuard.with_space(fn ->
-          caller = self()
+    Application.put_env(:pinchflat, :space_probe, fn
+      ^nested -> 100
+      _ -> 200
+    end)
 
-          spawn(fn ->
-            DiskGuard.attach(caller)
-            send(parent, {:attached, self()})
-
-            receive do
-              :exit -> :ok
-            end
-          end)
-
-          Process.sleep(:infinity)
+    {:ok, worker} =
+      Task.Supervisor.start_child(Pinchflat.YtDlp.PortSupervisor, fn ->
+        Pinchflat.Downloading.StagedDownload.with_directory(fn dir ->
+          source = Path.join(dir, "nested/test.mp4")
+          File.mkdir_p!(Path.dirname(source))
+          File.write!(source, "video")
+          send(parent, {:scratch, dir})
+          Pinchflat.Downloading.StagedDownload.publish!(%{"filepath" => source}, staging_directory: dir)
         end)
       end)
 
-    assert_receive {:attached, runner}, 1000
-    stop_supervised!(DiskGuard)
-    start_supervised!(DiskGuard)
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
-    kill_and_wait(worker)
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
-    kill_and_wait(runner)
-    assert :ok = DiskGuard.with_space(fn -> :ok end)
+    assert_receive {:scratch, dir}, 1000
+    assert_receive {:alert, true}, 2000
+    assert File.dir?(dir)
+    Task.Supervisor.terminate_child(Pinchflat.YtDlp.PortSupervisor, worker)
+    eventually(fn -> not File.exists?(dir) end)
+    assert File.ls!(nested) == []
   end
 
-  test "publication rechecks actual size and holds its space until completion", %{space: space} do
-    Agent.update(space, fn _ -> {:disk, 150} end)
+  @tag :tmp_dir
+  test "a revoked grant prevents installation until recovery", %{tmp_dir: root, space: space} do
+    media = Path.join(root, "media")
+    scratch = Path.join(root, "scratch")
+    File.mkdir_p!(scratch)
+    Application.put_env(:pinchflat, :media_directory, media)
+    source = Path.join(scratch, "video.mp4")
+    destination = Path.join(media, "video.mp4")
+    contents = :binary.copy("abc", 500_000)
+    File.write!(source, contents)
+    lock = {Pinchflat.Downloading.StagedDownload, self()}
+    :global.set_lock(lock, [node()])
 
-    assert :ok =
-             DiskGuard.with_space(fn ->
-               DiskGuard.before_copy!("file", 45)
-               task = Task.async(fn -> DiskGuard.with_space(fn -> flunk() end) end)
-               assert {:snooze, 60} = Task.await(task)
-               :ok
-             end)
+    publisher =
+      Task.async(fn ->
+        Pinchflat.Downloading.StagedDownload.publish!(%{"filepath" => source}, staging_directory: scratch)
+      end)
 
-    assert :ok = DiskGuard.with_space(fn -> :ok end)
+    try do
+      eventually(fn ->
+        Enum.any?(Path.wildcard(Path.join(media, ".pinchflat-*.tmp"), match_dot: true), fn path ->
+          File.stat!(path).size == byte_size(contents)
+        end)
+      end)
+
+      Agent.update(space, fn _ -> 100 end)
+      refresh()
+    after
+      :global.del_lock(lock, [node()])
+    end
+
+    assert Task.yield(publisher, 400) == nil
+    refute File.exists?(destination)
+    Agent.update(space, fn _ -> 101 end)
+    refresh()
+    assert %{"filepath" => ^destination} = Task.await(publisher)
+    assert File.read!(destination) == contents
+  end
+
+  defp eventually(check, retries \\ 100)
+  defp eventually(check, 0), do: assert(check.())
+
+  defp eventually(check, retries) do
+    unless check.() do
+      Process.sleep(25)
+      eventually(check, retries - 1)
+    end
   end
 
   if match?({:unix, :linux}, :os.type()) do
-    test "probes Linux free bytes and treats a missing path as unknown" do
-      assert {_, bytes} = DiskGuard.probe(File.cwd!())
-      assert bytes > 0
-      assert DiskGuard.probe("missing-#{System.unique_integer()}") == :unknown
-    end
-  end
-
-  test "competing workers cannot both claim the remaining space" do
-    parent = self()
-
-    tasks =
-      for _ <- 1..2 do
-        Task.async(fn ->
-          result =
-            DiskGuard.with_space(fn ->
-              send(parent, {:started, self()})
-
-              receive do
-                :finish -> :ok
-              end
-            end)
-
-          if result == {:snooze, 60}, do: send(parent, :waiting)
-          result
-        end)
-      end
-
-    assert_receive {:started, pid}, 1000
-    assert_receive :waiting, 1000
-    send(pid, :finish)
-    assert Enum.sort(Task.await_many(tasks)) == [:ok, {:snooze, 60}]
-  end
-
-  test "a low disk defers the worker before it touches media", %{space: space} do
-    Agent.update(space, fn _ -> {:disk, 99} end)
-    job = %Oban.Job{args: %{"id" => -1}}
-    assert {:snooze, 60} = Pinchflat.Downloading.MediaDownloadWorker.perform(job)
-  end
-
-  @tag :tmp_dir
-  test "split drives count partial and completed copies only once", %{tmp_dir: tmp, space: space} do
-    parent = self()
-    staging = Path.join(tmp, "scratch")
-    media = Path.join(tmp, "media")
-    File.mkdir_p!(staging)
-    old = Application.fetch_env!(:pinchflat, :media_directory)
-
-    on_exit(fn ->
-      Application.put_env(:pinchflat, :media_directory, old)
-      Application.delete_env(:pinchflat, :staged_copy)
-    end)
-
-    Agent.update(space, fn _ -> {:dest, 120} end)
-    Application.put_env(:pinchflat, :media_directory, media)
-    Application.put_env(:pinchflat, :temp_download_directory, staging)
-
-    Application.put_env(:pinchflat, :space_probe, fn
-      ^staging -> {:scratch, 140}
-      _ -> Agent.get(space, & &1)
-    end)
-
-    Application.put_env(:pinchflat, :staged_copy, fn src, dest ->
-      if Path.basename(src) == "first" do
-        File.open!(src, [:read, :binary], fn input ->
-          File.open!(dest, [:write, :binary], fn output ->
-            5 = File.copy!(input, output, 5)
-            Agent.update(space, fn _ -> {:dest, 115} end)
-            send(parent, {:partial, self()})
-
-            receive do
-              :continue -> 5 = File.copy!(input, output)
-            end
-
-            Agent.update(space, fn _ -> {:dest, 110} end)
-            10
-          end)
-        end)
-      else
-        File.copy!(src, dest)
-      end
-    end)
-
-    [first, second] =
-      for name <- ["first", "second"] do
-        source = Path.join(staging, name)
-        File.write!(source, "1234567890")
-
-        Task.async(fn ->
-          DiskGuard.with_space(fn ->
-            send(parent, :ready)
-
-            receive do
-              :publish ->
-                Pinchflat.Downloading.StagedDownload.publish!(%{"filepath" => source}, staging_directory: staging)
-            end
-
-            send(parent, {:published, name})
-
-            receive do
-              :finish -> :ok
-            end
-          end)
-        end)
-      end
-
-    for _ <- 1..2, do: assert_receive(:ready, 1000)
-    send(first.pid, :publish)
-    assert_receive {:partial, owner}, 2000
-    send(DiskGuard, :check)
-    :sys.get_state(DiskGuard)
-    assert DiskGuard.status() == {false, false}
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
-    assert DiskGuard.status() == {false, false}
-    send(second.pid, :publish)
-    refute_receive {:alert, _}
-    send(owner, :continue)
-    assert_receive {:published, "first"}, 2000
-    assert_receive {:published, "second"}, 5000
-    for task <- [first, second], do: send(task.pid, :finish)
-    assert Task.await_many([first, second]) == [:ok, :ok]
-    assert File.read!(Path.join(media, "second")) == "1234567890"
-    refute_receive {:alert, _}
-  end
-
-  test "a cancelled caller with no reservation cannot crash the monitor" do
-    guard = Process.whereis(DiskGuard)
-    assert catch_throw(DiskGuard.before_copy!("file", 10)) == :low_disk_space
-    assert Process.whereis(DiskGuard) == guard
-    assert :ok = DiskGuard.with_space(fn -> :ok end)
-  end
-
-  test "a rejected copy keeps its observed requirement across checks and restart", %{space: space} do
-    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
-
-    Application.put_env(:pinchflat, :space_probe, fn
-      "scratch" -> {:scratch, 300}
-      "nested" -> Agent.get(space, & &1)
-      _ -> {:root, 300}
-    end)
-
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> DiskGuard.before_copy!("nested/video", 45) end)
-    assert_receive {:alert, true}
-    stop_supervised!(DiskGuard)
-    start_supervised!(DiskGuard)
-
-    for _ <- 1..3 do
-      assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
+    test "controller handles expired grants, blocked output and launcher exit" do
+      script = Path.expand("guarded_download_test.py", __DIR__)
+      assert {_, 0} = System.cmd("python3", [script], stderr_to_stdout: true)
     end
 
-    refute_receive {:alert, _}
-    Agent.update(space, fn _ -> {:disk, 155} end)
+    test "probe returns available bytes" do
+      assert is_integer(DiskGuard.probe(File.cwd!()))
+      assert DiskGuard.probe("does-not-exist") == :unknown
+    end
 
-    assert :ok =
-             DiskGuard.with_space(fn ->
-               root_job = hold_download(:root)
+    @tag :tmp_dir
+    test "suspends a real command and child, resumes in place and cancels while stopped", %{tmp_dir: root, space: space} do
+      file = Path.join(root, "bytes")
 
-               try do
-                 DiskGuard.before_copy!("nested/video", 45)
-               after
-                 finish(root_job)
-               end
-             end)
+      script = ~S"""
+      echo $$ > pid
+      (while true; do printf x >> bytes; sleep 0.02; done) &
+      wait
+      """
 
-    assert_receive {:alert, false}
-  end
-
-  @tag :tmp_dir
-  test "the copy retains its reservation through cancellation, restart and cleanup", %{tmp_dir: tmp, space: space} do
-    parent = self()
-    Agent.update(space, fn _ -> {:disk, 150} end)
-    media = Path.join(tmp, "media")
-    staging = Path.join(tmp, "scratch")
-    File.mkdir_p!(staging)
-    source = Path.join(staging, "video.mp4")
-    File.write!(source, String.duplicate("x", 45))
-    old = Application.fetch_env!(:pinchflat, :media_directory)
-
-    on_exit(fn ->
-      Application.put_env(:pinchflat, :media_directory, old)
-      Application.delete_env(:pinchflat, :staged_copy)
-    end)
-
-    Application.put_env(:pinchflat, :media_directory, media)
-
-    Application.put_env(:pinchflat, :staged_copy, fn src, dest ->
-      File.open!(src, [:read, :binary], fn input ->
-        File.open!(dest, [:write, :binary], fn output ->
-          10 = File.copy!(input, output, 10)
-          send(parent, {:copying, self(), dest})
-
-          receive do
-            :continue -> 10 + File.copy!(input, output)
-          end
+      worker =
+        Task.async(fn ->
+          Pinchflat.YtDlp.Limiter.run(:download, "bash", ["-c", script], cd: root)
         end)
-      end)
-    end)
 
-    writer =
-      spawn(fn ->
-        DiskGuard.with_space(fn ->
-          Pinchflat.Downloading.StagedDownload.publish!(%{"filepath" => source}, staging_directory: staging)
-        end)
-      end)
-
-    assert_receive {:copying, owner, temp}, 2000
-    assert File.stat!(temp).size == 10
-    kill_and_wait(writer)
-    stop_supervised!(DiskGuard)
-    start_supervised!(DiskGuard)
-    assert {:snooze, 60} = DiskGuard.with_space(fn -> flunk() end)
-    ref = Process.monitor(owner)
-    send(owner, :continue)
-    assert_receive {:DOWN, ^ref, _, _, :normal}, 2000
-    refute File.exists?(temp)
-    refute File.exists?(Path.join(media, "video.mp4"))
-    assert :ok = DiskGuard.with_space(fn -> :ok end)
-  end
-
-  test "a periodic check during a partial copy cannot latch the storage pause", %{space: space} do
-    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
-
-    Application.put_env(:pinchflat, :space_probe, fn
-      "scratch" -> {:scratch, 300}
-      _ -> Agent.get(space, & &1)
-    end)
-
-    Agent.update(space, fn _ -> {:dest, 120} end)
-
-    DiskGuard.with_space(fn ->
-      DiskGuard.before_copy!("video", 10)
-      Agent.update(space, fn _ -> {:dest, 115} end)
-      send(DiskGuard, :check)
-      :sys.get_state(DiskGuard)
-      assert DiskGuard.status() == {false, false}
-    end)
-
-    Agent.update(space, fn _ -> {:dest, 110} end)
-    assert :ok = DiskGuard.with_space(fn -> :ok end)
-    refute_receive {:alert, _}
-  end
-
-  test "already staged files on the same drive are not reserved again", %{space: space} do
-    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
-    Agent.update(space, fn _ -> {:shared, 190} end)
-    a = hold_download(:a)
-    b = hold_download(:b)
-
-    assert :ok =
-             DiskGuard.with_space(:c, fn ->
-               Agent.update(space, fn _ -> {:shared, 160} end)
-               DiskGuard.before_copy!("video", 10)
-             end)
-
-    finish(a)
-    finish(b)
-    refute_receive {:alert, _}
-  end
-
-  test "a nested retry shares its final write budget with staging", %{space: space} do
-    Application.put_env(:pinchflat, :temp_download_directory, "scratch")
-
-    Application.put_env(:pinchflat, :space_probe, fn
-      "scratch" -> Agent.get(space, & &1)
-      "nested" -> Agent.get(space, & &1)
-      _ -> {:root, 300}
-    end)
-
-    assert {:snooze, 60} =
-             DiskGuard.with_space(:retry, fn ->
-               Agent.update(space, fn _ -> {:disk, 115} end)
-               DiskGuard.before_copy!("nested/video", 20)
-             end)
-
-    Agent.update(space, fn _ -> {:disk, 170} end)
-    retry_job = hold_download(:retry)
-    assert {:snooze, 60} = DiskGuard.with_space(:root, fn -> :started end)
-    finish(retry_job)
-  end
-
-  defp hold_download(id) do
-    parent = self()
-
-    task =
-      Task.async(fn ->
-        DiskGuard.with_space(id, fn ->
-          send(parent, {:admitted, id})
-
-          receive do
-            :finish -> :ok
-          end
-        end)
-      end)
-
-    assert_receive {:admitted, ^id}, 1000
-    task
-  end
-
-  defp finish(task) do
-    send(task.pid, :finish)
-    assert Task.await(task) == :ok
-  end
-
-  defp kill_and_wait(pid) do
-    ref = Process.monitor(pid)
-    Process.exit(pid, :kill)
-    assert_receive {:DOWN, ^ref, _, _, _}
+      eventually(fn -> File.exists?(file) end)
+      pid = File.read!(Path.join(root, "pid"))
+      Agent.update(space, fn _ -> 100 end)
+      refresh()
+      Process.sleep(500)
+      size = File.stat!(file).size
+      Process.sleep(300)
+      assert File.stat!(file).size == size
+      stop_supervised!(DiskGuard)
+      start_supervised!(DiskGuard)
+      Agent.update(space, fn _ -> 101 end)
+      refresh()
+      eventually(fn -> File.stat!(file).size > size end)
+      assert File.read!(Path.join(root, "pid")) == pid
+      Agent.update(space, fn _ -> 100 end)
+      refresh()
+      Process.sleep(500)
+      caller = worker.pid
+      Task.shutdown(worker, :brutal_kill)
+      eventually(fn -> DiskGuard.writers(caller) == [] end)
+      refute File.exists?("/proc/#{String.trim(pid)}")
+    end
   end
 end
