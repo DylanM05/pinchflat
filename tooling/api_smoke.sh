@@ -7,6 +7,7 @@ app="$net-app"
 proxy="$net-proxy"
 cleanup() {
   docker rm -fv "$app" "$proxy" >/dev/null 2>&1 || true
+  docker volume rm "$net-config" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
   docker image rm "$net" >/dev/null 2>&1 || true
   rm -rf "$tmp"
@@ -91,6 +92,12 @@ check 200 "$root$path" "$old"
 check 200 "$root$path" "$new"
 docker rm -fv "$app"
 
-start -e API_PROXY_IP="$ip" -e API_TOKEN_DIGESTS="$(entry "$new")"
+# Keep the same database through emergency shutdown and recovery.
+start -v "$net-config:/config" -e API_FORCE_DISABLE=true -e API_TOKEN_DIGESTS="$(entry "$new")"
+check 404 "$root$path" "$new"
+docker rm -fv "$app"
+start -v "$net-config:/config" -e API_PROXY_IP="$ip" -e API_TOKEN_DIGESTS="$(entry "$new")"
+check 404 "$root$path" "$new"
+docker exec "$app" /app/bin/pinchflat rpc '{:ok, "on"} = PinchflatWeb.Api.Access.set_enabled(true)'
 check 401 "$root$path" "$old"
 check 200 "$root$path" "$new"
