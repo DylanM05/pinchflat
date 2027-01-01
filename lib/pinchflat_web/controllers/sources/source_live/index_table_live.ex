@@ -154,7 +154,6 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
     end
   end
 
-  defp sort_attr(:cookie_behaviour), do: dynamic([s], s.cookie_behaviour)
   defp sort_attr(:download_media), do: dynamic([s], s.download_media)
   defp sort_attr(:media_profile_name), do: dynamic([s, mp], fragment("? COLLATE NOCASE", mp.name))
   defp sort_attr(:custom_name), do: dynamic([s], fragment("? COLLATE NOCASE", s.custom_name))
@@ -167,10 +166,6 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
   defp frequency(%{index_frequency_minutes: 43_200}), do: "Monthly"
   defp frequency(%{index_frequency_minutes: minutes}) when rem(minutes, 60) == 0, do: "Every #{div(minutes, 60)} h"
   defp frequency(%{index_frequency_minutes: minutes}), do: "Every #{minutes} min"
-
-  defp cookies(:all_operations), do: "Always"
-  defp cookies(:when_needed), do: "When needed"
-  defp cookies(:disabled), do: "Off"
 
   defp set_sources(%{assigns: assigns} = socket) do
     sources =
