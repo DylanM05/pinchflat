@@ -38,6 +38,10 @@ Open [Pinchflat+](http://127.0.0.1:8945) on the machine running Docker. Theres n
 
 If you're running low on RAM, you can [set separate yt-dlp limits for downloads and background tasks](docs/operations.md#limiting-yt-dlp) or [reduce SQLite's cache size](docs/operations.md#resource-usage).
 
+## Checking the API
+
+If you just want to see if the container is running, use `/healthcheck`. To check that a client can connect over HTTPS and authenticate, use [`GET /api/v1/status`](docs/api.md). The REST API is off by default. You don't need a YouTube API key for it.
+
 ## Discord notifications
 
 Paste your Discord webhook URL into Settings → Apprise Server, send a test and save. You can also use [other Apprise endpoints](https://appriseit.com/services/). Keep the URL private.
@@ -86,6 +90,10 @@ If you already have Pinchflat running, you dont need to set up your sources agai
 4. Check `/healthcheck`, open one of your sources and play a video you already downloaded.
 
 If you need to switch back, stop Pinchflat+, restore the backup you made in step 1 and start the old image.
+
+## Getting help
+
+The GitHub link in the sidebar opens this repo. To [report a bug](https://github.com/DylanM05/pinchflat-plus/issues/new/choose), include the version from Config > App Info and what you were doing. Remove tokens, cookies, webhook URLs and private feed links from any logs or screenshots first.
 
 ## About the fork
 
