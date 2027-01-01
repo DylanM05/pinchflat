@@ -22,6 +22,7 @@ if System.get_env("PHX_SERVER") do
 end
 
 config :pinchflat,
+  api_base_url: System.get_env("API_BASE_URL"),
   basic_auth_username: System.get_env("BASIC_AUTH_USERNAME"),
   basic_auth_password: System.get_env("BASIC_AUTH_PASSWORD")
 

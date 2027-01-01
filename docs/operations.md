@@ -20,7 +20,7 @@ If you serve the app under a prefix such as `/pinchflat`, set `BASE_ROUTE_PATH` 
 
 The REST API is off by default. Follow the [API setup guide](api.md) to check `GET /api/v1/status` through a dedicated HTTPS proxy. The browser login above and the YouTube key for Fast Indexing are separate.
 
-For Docker-managed tokens, set `API_PROXY_IP` and `API_TOKEN_DIGESTS` together. You can set the proxy IP on its own before adding keys. Omit unused entries instead of leaving them blank. See [emergency shutdown and recovery](api.md#emergency-shutdown-and-recovery) before restoring a backup.
+To generate keys in [Settings](api.md#manage-keys-in-settings), configure the browser login and a private HTTPS proxy first. For Docker-managed tokens, set `API_PROXY_IP` and `API_TOKEN_DIGESTS` together. You can set the proxy IP on its own before adding keys. Omit unused entries instead of leaving them blank. See [emergency shutdown and recovery](api.md#emergency-shutdown-and-recovery) before restoring a backup.
 
 ## Environment variables
 
@@ -33,6 +33,7 @@ You dont need to set any of these to get started. The paths are inside the conta
 | `UMASK`                     | `022`                           | File creation mask.                                                                                   |
 | `LOG_LEVEL`                 | `info`                          | Set `LOG_LEVEL=debug` to see commands and their output when troubleshooting.                          |
 | `API_TOKEN_DIGESTS`         | Unset                           | Comma-separated [token digests and scopes](api.md#create-a-token). Up to 32 clients.                  |
+| `API_BASE_URL`              | Unset                           | HTTPS address to copy from Settings, including the prefix and `/api/v1`.                              |
 | `API_FORCE_DISABLE`         | Unset                           | Set to `true` to save Off for all API keys and prevent re-enabling access.                            |
 | `API_PROXY_IP`              | Unset                           | Exact IP address of the [HTTPS proxy](api.md#run-behind-https) as seen by Pinchflat+.                 |
 | `MIN_FREE_SPACE_GB`         | Unset                           | [Pause downloads](#pause-downloads-when-space-runs-low) at or below this many free GiB.               |

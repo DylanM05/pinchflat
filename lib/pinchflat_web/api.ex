@@ -46,7 +46,8 @@ defmodule PinchflatWeb.Api do
 
   defp throttled(conn), do: error(put_resp_header(conn, "retry-after", "60"), 429, "rate_limited")
 
-  defp transport(conn, proxy) do
+  @doc false
+  def transport(conn, proxy) do
     # HTTP/2 can supply the scheme as request metadata even on cleartext sockets.
     case get_req_header(conn, "x-forwarded-proto") do
       ["https"] when not is_nil(proxy) ->

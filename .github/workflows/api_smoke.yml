@@ -3,6 +3,8 @@ name: API smoke test
 on:
   pull_request:
     paths:
+      - 'lib/pinchflat_web/router.ex'
+      - 'lib/pinchflat_web/controllers/settings/**'
       - 'lib/pinchflat_web/api.ex'
       - 'lib/pinchflat_web/api/**'
       - 'lib/pinchflat_web/endpoint.ex'

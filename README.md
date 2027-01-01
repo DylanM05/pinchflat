@@ -40,7 +40,7 @@ If you're running low on RAM, you can [set separate yt-dlp limits for downloads 
 
 ## Checking the API
 
-If you just want to see if the container is running, use `/healthcheck`. To check that a client can connect over HTTPS and authenticate, use [`GET /api/v1/status`](docs/api.md). The REST API is off by default. You don't need a YouTube API key for it.
+If you just want to see if the container is running, use `/healthcheck`. To check that a client can connect over HTTPS and authenticate, use [`GET /api/v1/status`](docs/api.md). The REST API is off by default. [Set up API access in Settings](docs/api.md#manage-keys-in-settings) to generate a key for each app. You don't need a YouTube API key for it.
 
 ## Discord notifications
 
