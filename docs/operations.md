@@ -16,6 +16,10 @@ environment:
 
 If you serve the app under a prefix such as `/pinchflat`, set `BASE_ROUTE_PATH` to that prefix and configure the proxy to strip it before forwarding.
 
+## REST API
+
+The API is off by default. See [API setup](api.md) for scoped tokens, an HTTPS proxy example and the status endpoint.
+
 ## Environment variables
 
 You dont need to set any of these to get started. The paths are inside the container.

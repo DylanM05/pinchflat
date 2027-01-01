@@ -13,6 +13,9 @@ defmodule PinchflatWeb.Endpoint do
 
   socket "/live", Phoenix.LiveView.Socket, websocket: [connect_info: [session: @session_options]]
 
+  # Keep bearer traffic out of browser logging, body parsers and method overrides.
+  plug PinchflatWeb.Api
+
   # Serve at "/" the static files from "priv/static" directory.
   #
   # You should set gzip to true if you are running phx.digest

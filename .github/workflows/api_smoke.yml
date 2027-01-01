@@ -1,0 +1,26 @@
+name: API smoke test
+
+on:
+  pull_request:
+    paths:
+      - 'lib/pinchflat_web/api.ex'
+      - 'lib/pinchflat_web/api/**'
+      - 'lib/pinchflat_web/endpoint.ex'
+      - 'lib/pinchflat/application.ex'
+      - 'docs/api.md'
+      - 'docker/selfhosted.Dockerfile'
+      - 'tooling/api_smoke.sh'
+      - '.github/workflows/api_smoke.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  https:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tooling/api_smoke.sh
