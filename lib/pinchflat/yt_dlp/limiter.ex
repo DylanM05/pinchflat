@@ -33,7 +33,14 @@ defmodule Pinchflat.YtDlp.Limiter do
     limiter = Keyword.get(opts, :limiter, __MODULE__)
     port_supervisor = Keyword.get(opts, :port_supervisor, Pinchflat.YtDlp.PortSupervisor)
     priority = if pool == :background, do: Keyword.get(opts, :priority, :normal), else: :normal
-    cmd_spec = build_cmd_spec(command, args, opts)
+
+    cmd_spec =
+      Map.put(
+        build_cmd_spec(command, args, opts),
+        :guarded,
+        pool == :download and Pinchflat.Downloading.DiskGuard.enabled?()
+      )
+
     wait_deadline = if cmd_spec.deadline, do: cmd_spec.deadline - cmd_spec.teardown_grace_ms
 
     if wait_deadline && wait_deadline <= now_ms() do
@@ -43,9 +50,18 @@ defmodule Pinchflat.YtDlp.Limiter do
       into = Keyword.get(opts, :into, "")
 
       case GenServer.call(limiter, {:acquire, pool, priority, self(), ref, cmd_spec, wait_deadline}, :infinity) do
-        {:ok, runner_pid} -> collect_from_runner(runner_pid, ref, into)
-        {:error, :timeout} -> {:error, :timeout}
-        :bypass -> run_unbounded(port_supervisor, ref, cmd_spec, into)
+        {:ok, runner_pid} ->
+          collect_from_runner(runner_pid, ref, into)
+
+        {:error, :timeout} ->
+          {:error, :timeout}
+
+        :bypass ->
+          if cmd_spec.guarded do
+            run_supervised(port_supervisor, ref, cmd_spec, into)
+          else
+            run_unbounded(port_supervisor, ref, cmd_spec, into)
+          end
       end
     end
   end
@@ -108,6 +124,7 @@ defmodule Pinchflat.YtDlp.Limiter do
   defp build_cmd_spec(command, args, opts) do
     %{
       command: command,
+      write_paths: opts[:write_paths],
       args: args,
       cd: Keyword.get_lazy(opts, :cd, fn -> Application.get_env(:pinchflat, :tmpfile_directory) end),
       stderr_to_stdout: Keyword.get(opts, :stderr_to_stdout, false),
@@ -226,7 +243,9 @@ defmodule Pinchflat.YtDlp.Limiter do
     System.cmd(wrapper_path(), [cmd_spec.command | resolved_args], opts)
   end
 
-  defp run_unbounded(port_supervisor, ref, cmd_spec, into) do
+  defp run_unbounded(port_supervisor, ref, cmd_spec, into), do: run_supervised(port_supervisor, ref, cmd_spec, into)
+
+  defp run_supervised(port_supervisor, ref, cmd_spec, into) do
     {:ok, runner_pid} = start_port_runner(port_supervisor, self(), ref, cmd_spec)
     collect_from_runner(runner_pid, ref, into)
   end
@@ -237,6 +256,7 @@ defmodule Pinchflat.YtDlp.Limiter do
 
   defp run_port(caller_pid, ref, cmd_spec) do
     caller_mon = Process.monitor(caller_pid)
+    if cmd_spec.guarded, do: Pinchflat.Downloading.DiskGuard.attach(caller_pid, cmd_spec.write_paths)
 
     if Process.alive?(caller_pid) do
       case remaining_run_ms(cmd_spec) do
@@ -244,6 +264,11 @@ defmodule Pinchflat.YtDlp.Limiter do
         run_ms -> execute_port(caller_pid, caller_mon, ref, cmd_spec, run_ms)
       end
     end
+  end
+
+  defp execute_port(caller, monitor, ref, %{guarded: true} = spec, ms) do
+    args = resolve_args(spec.args, ms)
+    Pinchflat.YtDlp.GuardedPort.run(caller, monitor, ref, spec, args, ms)
   end
 
   defp execute_port(caller_pid, caller_mon, ref, cmd_spec, run_ms) do

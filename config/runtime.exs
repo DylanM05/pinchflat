@@ -77,6 +77,13 @@ yt_dlp_background_workers = parse_worker_limit.("YT_DLP_BACKGROUND_WORKERS")
 if yt_dlp_download_workers, do: config(:pinchflat, :yt_dlp_download_workers, yt_dlp_download_workers)
 if yt_dlp_background_workers, do: config(:pinchflat, :yt_dlp_background_workers, yt_dlp_background_workers)
 
+if value = System.get_env("MIN_FREE_SPACE_GB") do
+  case Integer.parse(value) do
+    {gb, ""} when gb > 0 -> config :pinchflat, :min_free_bytes, gb * 1_073_741_824
+    _ -> raise ArgumentError, "MIN_FREE_SPACE_GB must be a positive integer"
+  end
+end
+
 download_queue_concurrency = yt_dlp_download_workers || yt_dlp_worker_count
 background_queue_concurrency = yt_dlp_background_workers || yt_dlp_worker_count
 
@@ -91,7 +98,11 @@ config :pinchflat, Oban,
     default: 10,
     fast_indexing: background_queue_concurrency,
     media_collection_indexing: background_queue_concurrency,
-    media_fetching: download_queue_concurrency,
+    media_fetching:
+      if(System.get_env("MIN_FREE_SPACE_GB"),
+        do: [limit: download_queue_concurrency, paused: true],
+        else: download_queue_concurrency
+      ),
     remote_metadata: background_queue_concurrency,
     local_data: 8
   ],

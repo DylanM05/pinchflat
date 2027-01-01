@@ -15,6 +15,7 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   alias Pinchflat.Repo
   alias Pinchflat.Media
   alias Pinchflat.Media.FileSyncing
+  alias Pinchflat.Downloading.DiskGuard
   alias Pinchflat.Downloading.Progress
   alias Pinchflat.Downloading.MediaDownloader
   alias Pinchflat.YtDlp.DownloadError
@@ -100,6 +101,10 @@ defmodule Pinchflat.Downloading.MediaDownloadWorker do
   """
   @impl Oban.Worker
   def perform(%Oban.Job{id: job_id, args: %{"id" => media_item_id} = args}) do
+    DiskGuard.with_space(fn -> perform_download(job_id, media_item_id, args) end)
+  end
+
+  defp perform_download(job_id, media_item_id, args) do
     should_force = Map.get(args, "force", false)
     is_quality_upgrade = Map.get(args, "quality_upgrade?", false)
 

@@ -239,7 +239,17 @@ defmodule Pinchflat.Downloading.MediaDownloader do
               StagedDownload.output_options(options, override_opts[:staging_directory])
             end
 
-          YtDlpMedia.download(url, options, output_filepath: output_filepath, use_cookies: cookies)
+          opts = [output_filepath: output_filepath, use_cookies: cookies]
+
+          opts =
+            if Pinchflat.Downloading.DiskGuard.enabled?() and is_nil(override_opts[:staging_directory]) and
+                 !override_opts[:repair] do
+              Keyword.put(opts, :predicted_path, item_with_preloads.predicted_media_filepath)
+            else
+              opts
+            end
+
+          YtDlpMedia.download(url, options, opts)
         end)
 
       {{:ok, :ignorable}, cookies} ->

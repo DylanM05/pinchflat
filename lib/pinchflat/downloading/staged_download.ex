@@ -4,6 +4,8 @@ defmodule Pinchflat.Downloading.StagedDownload do
   Indexing and path prediction always use the media directory.
   """
 
+  alias Pinchflat.Downloading.DiskGuard
+
   def with_directory(run) do
     case Application.get_env(:pinchflat, :temp_download_directory) do
       nil -> run.(nil)
@@ -14,16 +16,63 @@ defmodule Pinchflat.Downloading.StagedDownload do
   defp stage(root, run) do
     directory = Path.join(root, "pinchflat-#{Ecto.UUID.generate()}")
     File.mkdir_p!(root)
-    File.mkdir!(directory)
 
-    try do
-      run.(directory)
-    after
-      File.rm_rf(directory)
+    if DiskGuard.enabled?() do
+      caller = self()
+
+      {:ok, owner} =
+        Task.Supervisor.start_child(Pinchflat.YtDlp.PortSupervisor, fn ->
+          monitor = Process.monitor(caller)
+          send(caller, {:watching, self()})
+
+          receive do
+            {:DOWN, ^monitor, :process, ^caller, _} ->
+              cleanup(directory, caller)
+
+            :finished ->
+              cleanup(directory, caller)
+              send(caller, {:cleaned, self()})
+          end
+        end)
+
+      receive do
+        {:watching, ^owner} -> :ok
+      end
+
+      try do
+        File.mkdir!(directory)
+        run.(directory)
+      after
+        send(owner, :finished)
+
+        receive do
+          {:cleaned, ^owner} -> :ok
+        end
+      end
+    else
+      File.mkdir!(directory)
+
+      try do
+        run.(directory)
+      after
+        File.rm_rf(directory)
+      end
     end
   rescue
     error in [File.Error, File.CopyError, File.RenameError] ->
       {:error, :download_failed, Exception.message(error)}
+  end
+
+  defp cleanup(directory, caller) do
+    for pid <- DiskGuard.writers(caller) do
+      ref = Process.monitor(pid)
+
+      receive do
+        {:DOWN, ^ref, :process, ^pid, _} -> :ok
+      end
+    end
+
+    File.rm_rf(directory)
   end
 
   def output_options(options, nil), do: options
@@ -40,14 +89,20 @@ defmodule Pinchflat.Downloading.StagedDownload do
     if directory = opts[:staging_directory] do
       source = Map.fetch!(metadata, "filepath")
       destination = relocate(source, directory, media_dir())
-      File.mkdir_p!(Path.dirname(destination))
+      unless DiskGuard.enabled?(), do: File.mkdir_p!(Path.dirname(destination))
 
-      publish_sidecars(source, destination)
       preserve = opts[:overwrite_behaviour] == :no_force_overwrites
+      caller = self()
 
-      unless preserve and File.regular?(destination) do
-        publish_file(source, destination, if(preserve, do: link))
+      publish = fn ->
+        publish_sidecars(source, destination, caller)
+
+        unless preserve and File.regular?(destination) do
+          publish_file(source, destination, if(preserve, do: link), caller)
+        end
       end
+
+      if DiskGuard.enabled?(), do: guarded_publish(caller, Path.dirname(destination), publish), else: publish.()
 
       final_paths(metadata, directory)
     else
@@ -55,7 +110,93 @@ defmodule Pinchflat.Downloading.StagedDownload do
     end
   end
 
-  defp publish_sidecars(source, destination) do
+  defp guarded_publish(caller, directory, publish) do
+    task =
+      Task.Supervisor.async_nolink(Pinchflat.YtDlp.PortSupervisor, fn ->
+        try do
+          prepare_destination(caller, directory)
+          publish.()
+          :ok
+        rescue
+          error in [File.Error, File.CopyError, File.RenameError] -> {:error, error}
+        end
+      end)
+
+    case Task.await(task, :infinity) do
+      :ok -> :ok
+      {:error, error} -> raise error
+    end
+  end
+
+  defp prepare_destination(caller, directory) do
+    DiskGuard.attach(caller, {:output, directory})
+    wait_for_space(caller)
+
+    case File.mkdir_p(directory) do
+      :ok ->
+        DiskGuard.attach(caller, directory)
+        wait_for_space(caller)
+
+      {:error, :enospc} ->
+        Process.sleep(1000)
+        prepare_destination(caller, directory)
+
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "create directory", path: directory
+    end
+  end
+
+  defp wait_for_space(caller) do
+    unless Process.alive?(caller), do: exit(:normal)
+
+    unless DiskGuard.allowed?() do
+      Process.sleep(100)
+      wait_for_space(caller)
+    end
+  end
+
+  defp copy(source, temporary, caller) do
+    File.open!(source, [:read, :binary, :raw], fn input ->
+      File.open!(temporary, [:write, :binary, :raw], fn output ->
+        copy_chunks(input, output, caller, 0)
+      end)
+    end)
+  end
+
+  defp copy_chunks(input, output, caller, bytes) do
+    case :file.read(input, 1_048_576) do
+      :eof ->
+        bytes
+
+      {:ok, chunk} ->
+        wait_for_space(caller)
+
+        case :file.write(output, chunk) do
+          :ok -> copy_chunks(input, output, caller, bytes + byte_size(chunk))
+          {:error, reason} -> raise File.Error, reason: reason, action: "write", path: "staged video"
+        end
+
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "read", path: "staged video"
+    end
+  end
+
+  defp place(caller, install) do
+    wait_for_space(caller)
+
+    result =
+      :global.trans(
+        {__MODULE__, self()},
+        fn ->
+          if DiskGuard.allowed?(), do: install.(), else: :paused
+        end,
+        [node()]
+      )
+
+    if result == :paused, do: place(caller, install), else: result
+  end
+
+  defp publish_sidecars(source, destination, caller) do
     parent = Path.dirname(source)
     stem = Path.basename(Path.rootname(source))
 
@@ -63,28 +204,30 @@ defmodule Pinchflat.Downloading.StagedDownload do
         name != Path.basename(source),
         String.starts_with?(name, [stem <> ".", stem <> "-thumb."]),
         not String.ends_with?(name, [".part", ".ytdl", ".tmp"]) do
-      publish_file(Path.join(parent, name), Path.join(Path.dirname(destination), name))
+      publish_file(Path.join(parent, name), Path.join(Path.dirname(destination), name), nil, caller)
     end
   end
 
   # Cross-device moves must not expose a partial video under its final name.
-  defp publish_file(source, destination, link \\ nil) do
+  defp publish_file(source, destination, link, caller) do
+    guarded = DiskGuard.enabled?()
     temporary = Path.join(Path.dirname(destination), ".pinchflat-#{Ecto.UUID.generate()}.tmp")
 
     try do
-      bytes = File.copy!(source, temporary)
+      bytes = if guarded, do: copy(source, temporary, caller), else: File.copy!(source, temporary)
 
       if bytes != File.stat!(source).size or bytes != File.stat!(temporary).size do
         raise File.Error, reason: :eio, action: "verify copy", path: destination
       end
 
-      # Two paths can alias the same file on a share. Serialize just the final
-      # placement in this instance, leaving the large copies concurrent.
+      # Two paths can alias the same file on a share. Serialize final placement.
       install = fn ->
-        if link, do: install_once!(temporary, destination, link), else: File.rename!(temporary, destination)
+        if Process.alive?(caller) do
+          if link, do: install_once!(temporary, destination, link), else: File.rename!(temporary, destination)
+        end
       end
 
-      :global.trans({__MODULE__, self()}, install, [node()])
+      if guarded, do: place(caller, install), else: :global.trans({__MODULE__, self()}, install, [node()])
     after
       File.rm(temporary)
     end

@@ -1,6 +1,7 @@
 defmodule Pinchflat.Pages.DownloadQueueLive do
   use PinchflatWeb, :live_view
 
+  alias Pinchflat.Downloading.DiskGuard
   alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Downloading.Progress
 
@@ -26,10 +27,7 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
 
   def handle_event(action, _, socket) when action in ["pause", "resume"] do
     if Oban.check_queue(queue: :media_fetching) do
-      case action do
-        "pause" -> Oban.pause_queue(queue: :media_fetching, local_only: true)
-        "resume" -> Oban.resume_queue(queue: :media_fetching, local_only: true)
-      end
+      DiskGuard.manual(action == "pause")
     end
 
     # Oban applies the queue signal asynchronously.
@@ -60,22 +58,25 @@ defmodule Pinchflat.Pages.DownloadQueueLive do
   defp refresh(socket, state, page) do
     snapshot = DownloadQueue.snapshot(state, page)
 
-    progress = Map.new(snapshot.running, fn {job, _} -> {job.id, sample(Progress.get(job.id))} end)
+    {manual, disk} = DiskGuard.status() || {snapshot.queue && snapshot.queue.paused, false}
+    progress = Map.new(snapshot.running, fn {job, _} -> {job.id, sample(Progress.get(job.id), disk)} end)
 
     speed =
       for {_, %{status: :downloading, speed: rate}} <- progress, is_number(rate), reduce: 0 do
         sum -> sum + round(rate)
       end
 
-    socket |> assign(state: state, progress: progress, speed: speed) |> assign(snapshot)
+    socket |> assign(state: state, progress: progress, speed: speed, manual: manual, disk: disk) |> assign(snapshot)
   end
 
-  defp sample(%{status: :downloading} = data) do
+  defp sample(%{} = data, true), do: Map.merge(data, %{status: :paused, speed: nil, eta: nil})
+
+  defp sample(%{status: :downloading} = data, false) do
     idle = System.monotonic_time(:second) - data.changed_at
     if idle >= 120, do: Map.merge(data, %{status: :waiting, speed: nil, eta: nil, minutes: div(idle, 60)}), else: data
   end
 
-  defp sample(data), do: data
+  defp sample(data, _), do: data
 
   def stream_progress(assigns) do
     total = assigns.data.total
