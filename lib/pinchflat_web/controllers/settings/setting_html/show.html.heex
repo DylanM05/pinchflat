@@ -10,3 +10,20 @@
     <.setting_form conn={@conn} changeset={@changeset} action={~p"/settings"} />
   </div>
 </div>
+
+<section class="mt-6 rounded-lg border border-strokedark bg-boxdark p-6">
+  <h2 class="text-lg font-semibold text-white">API access</h2>
+  <%= if PinchflatWeb.Api.Admin.available?(@conn) do %>
+    <p class="mb-4 mt-1 text-sm">Connect an app or manage access to the status endpoint.</p>
+    <.link href={~p"/settings/api-access"} class="inline-block rounded-lg bg-primary px-4 py-2 font-semibold text-white">
+      Manage API keys
+    </.link>
+  <% else %>
+    <p class="mt-1 text-sm">
+      Set up a browser login and open Settings through the trusted HTTPS proxy to manage keys.
+      <.inline_link href="https://github.com/DylanM05/pinchflat-plus/blob/maintenance/baseline/docs/api.md">
+        Setup guide
+      </.inline_link>
+    </p>
+  <% end %>
+</section>

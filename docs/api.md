@@ -4,6 +4,45 @@ The API is off by default. So far you can use `GET /api/v1/status` to check that
 
 This is the only REST endpoint available. It doesn't report download progress or disk space. For a local container health check, use `/healthcheck` instead.
 
+## Manage keys in Settings
+
+Open **Config > Settings > API access** through your private HTTPS proxy. If you only see setup instructions, check the proxy IP and [browser login](operations.md#remote-access). Both login fields are required. A bearer token can't manage keys.
+
+1. Click **Manage API keys**. Give each app a name and keep **Read status** selected. That's the only permission available today.
+2. Click **Generate key**. Copy the key into the app's secret store before leaving the page. To use the [test request](#check-access), read the key into Bash with `read -rs token` and paste it at the prompt.
+3. Click **Enable all keys** when you're ready. This includes any keys configured in Docker. If you see **Docker keys only**, managed keys won't work yet.
+
+**Disable API** blocks both kinds of keys without deleting them. **Regenerate** immediately replaces one key. **Revoke** removes it. If you lose the response, check the version beside its name and regenerate again. Manage Docker keys in Compose.
+
+### Set up a private admin host
+
+The [Caddy example](#run-behind-https) only exposes the status endpoint. Keep that restriction. To manage keys, add a separate site on the same Caddy instance. Use a private hostname, a trusted certificate and a firewall or VPN that limits access to your own devices. Replace the example subnet with your admin network. Only use this example when Caddy sees the real client IP.
+
+```text
+admin.example.com {
+    @admin {
+        remote_ip 192.168.1.0/24
+        not path /api /api/*
+    }
+    handle @admin {
+        reverse_proxy pinchflat:8945
+    }
+    handle {
+        respond 404
+    }
+}
+```
+
+Under the Pinchflat+ service's `environment` section, keep `API_PROXY_IP` and add the following. For a new installation using only managed keys, omit the `API_TOKEN_DIGESTS` line from the example below. Keep it if you already use Docker tokens.
+
+```yaml
+BASIC_AUTH_USERNAME: ${BASIC_AUTH_USERNAME:?Set a username}
+BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:?Set a password}
+API_BASE_URL: https://api.example.com/api/v1
+```
+
+Recreate the container and reload Caddy. The browser login applies to the whole UI. `API_BASE_URL` is optional and only sets the address you can copy. Include any public prefix before `/api/v1` and leave off the trailing slash. It doesn't configure routes or change which proxy is trusted.
+
 ## Create a token
 
 Use a different token for each client. Run this in Bash on a trusted machine with OpenSSL.
@@ -106,13 +145,13 @@ For a Docker-managed token, add the new digest, recreate the container, switch t
 
 ## How access is saved
 
-Pinchflat+ stores the access setting and up to 32 named keys in SQLite, separate from the 32 Docker tokens. Only the digest is saved for each secret. The only permission is `status:read`. Settings controls aren't available in this release.
+Pinchflat+ stores the access setting and up to 32 named keys in SQLite, separate from the 32 Docker tokens. Only the digest is saved for each secret. The only permission is `status:read`.
 
 - **Inherit** is the default. Only Docker tokens work.
 - **On** accepts both kinds of keys. It requires a proxy and at least one key. Losing the last key while On saves Off.
 - **Off** blocks both kinds of keys across restarts. Creating a key doesn't turn access on.
 
-New requests can briefly return 404 while changes are saved. Existing rate limits survive key changes, but reset when the access process restarts. If a managed key is rotated and you lose the response, check its generation and rotate it again. The old key stays revoked and the replacement can't be displayed again.
+New requests can briefly return 404 while changes are saved. Existing rate limits survive key changes, but reset when the access process restarts. A request that already authenticated can finish.
 
 ## Emergency shutdown and recovery
 

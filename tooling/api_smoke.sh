@@ -27,8 +27,13 @@ sed -e 's|^api.example.com {|https://localhost:8443 {\n    tls /etc/caddy/cert.p
   -e 's|/api/v1/status|/pinchflat/api/v1/status|' \
   -e '/handle @status {/a\        uri strip_prefix /pinchflat' "$tmp/site" >> "$tmp/Caddyfile"
 
-docker run -d --name "$proxy" --network "$net" -v "$tmp:/etc/caddy:ro" \
-  -p 127.0.0.1::443 -p 127.0.0.1::8443 caddy:2
+# Serve the documented admin site on a private loopback port for the test.
+sed -n '/^admin.example.com {$/,/^}$/p' docs/api.md |
+  sed 's|^admin.example.com {|https://localhost:9443 {\n    tls /etc/caddy/cert.pem /etc/caddy/key.pem|;s|192.168.1.0/24|private_ranges|' >> "$tmp/Caddyfile"
+
+docker run -d --name "$proxy" --network "$net" -v "$tmp/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$tmp/key.pem:/etc/caddy/key.pem:ro" \
+  -v "$tmp/cert.pem:/etc/caddy/cert.pem:ro" \
+  -p 127.0.0.1::443 -p 127.0.0.1::8443 -p 127.0.0.1::9443 caddy:2
 ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$proxy")
 root="https://localhost:$(docker port "$proxy" 443/tcp | cut -d: -f2)"
 prefix="https://localhost:$(docker port "$proxy" 8443/tcp | cut -d: -f2)/pinchflat"
@@ -70,6 +75,31 @@ grep -q 'Invalid API_TOKEN_DIGESTS' "$tmp/startup"
 docker rm -fv "$app"
 
 password=$(openssl rand -hex 16)
+admin="https://localhost:$(docker port "$proxy" 9443/tcp | cut -d: -f2)/settings/api-access"
+start -e API_PROXY_IP="$ip" -e API_BASE_URL="$prefix/api/v1" \
+  -e BASIC_AUTH_USERNAME=reader -e BASIC_AUTH_PASSWORD="$password"
+check 404 "$root/settings/api-access" "$old"
+check 401 "$admin" "$old"
+check 404 "${admin%/settings/api-access}$path" "$old"
+check 404 "$root$path" "$old"
+manage() {
+  curl -4fsS --noproxy localhost --max-time 10 --cacert "$tmp/cert.pem" \
+    -u "reader:$password" -c "$tmp/cookies" -b "$tmp/cookies" "$admin" "$@"
+}
+manage > "$tmp/form"
+grep -Fq "$prefix/api/v1" "$tmp/form"
+csrf=$(sed -n 's/.*name="csrf-token" content="\([^"]*\)".*/\1/p' "$tmp/form")
+test -n "$csrf"
+manage -H "x-csrf-token: $csrf" -d 'action=create&name=dashboard&scope=status:read' > "$tmp/reveal"
+key=$(grep -oE 'value="[a-f0-9]{64}"' "$tmp/reveal" | cut -d'"' -f2)
+test "${#key}" = 64
+check 404 "$root$path" "$key"
+manage -H "x-csrf-token: $csrf" -d 'action=enable' >/dev/null
+check 200 "$prefix$path" "$key"
+manage -H "x-csrf-token: $csrf" -d 'action=disable' >/dev/null
+check 404 "$root$path" "$key"
+docker rm -fv "$app"
+
 start -e API_PROXY_IP="$ip" -e API_TOKEN_DIGESTS="$(entry "$old")" \
   -e BASIC_AUTH_USERNAME=reader -e BASIC_AUTH_PASSWORD="$password"
 check 200 "$root$path" "$old"
