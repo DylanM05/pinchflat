@@ -49,10 +49,16 @@ defmodule PinchflatWeb.Api do
   defp transport(conn, proxy) do
     # HTTP/2 can supply the scheme as request metadata even on cleartext sockets.
     case get_req_header(conn, "x-forwarded-proto") do
-      ["https"] when not is_nil(proxy) -> if get_peer_data(conn).address == proxy, do: :ok, else: :insecure
-      _ -> :insecure
+      ["https"] when not is_nil(proxy) ->
+        if normalize_ip(get_peer_data(conn).address) == normalize_ip(proxy), do: :ok, else: :insecure
+
+      _ ->
+        :insecure
     end
   end
+
+  defp normalize_ip({0, 0, 0, 0, 0, 0xFFFF, _, _} = ip), do: :inet.ipv4_mapped_ipv6_address(ip)
+  defp normalize_ip(ip), do: ip
 
   defp authenticate(["Bearer " <> token], tokens) when byte_size(token) == 64 do
     with {:ok, _} <- Base.decode16(token, case: :lower),

@@ -137,6 +137,14 @@ defmodule PinchflatWeb.ApiTest do
     check(delete_req_header(trusted, "x-forwarded-proto"), 403)
   end
 
+  test "a dual-stack listener trusts only the mapped address of the configured IPv4 proxy" do
+    enable()
+    mapped = %{address: {0, 0, 0, 0, 0, 0xFFFF, 0xAC1E, 2}, port: 1234, ssl_cert: nil}
+    check(put_peer_data(request(), mapped), 200)
+    check(put_peer_data(request(), %{mapped | address: {0, 0, 0, 0, 0, 0xFFFF, 0xAC1E, 3}}), 403)
+    check(put_peer_data(request(), %{mapped | address: {0, 0, 0, 0, 0, 0, 0xAC1E, 2}}), 403)
+  end
+
   test "rejects malformed bodies before parsing and keeps secrets out of request logs" do
     enable()
 
