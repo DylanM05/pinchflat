@@ -33,6 +33,7 @@ defmodule Pinchflat.Application do
       {Finch, name: Pinchflat.Finch},
       {Pinchflat.Diagnostics.ResourceLog, Application.get_env(:pinchflat, :resource_log_path)},
       # Start to serve requests, typically the last entry (except for the post-boot tasks)
+      {PinchflatWeb.Api.Access, Application.fetch_env!(:pinchflat, :env)},
       PinchflatWeb.Endpoint,
       Pinchflat.Boot.PostBootStartupTasks
     ]
