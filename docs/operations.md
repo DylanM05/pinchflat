@@ -61,6 +61,16 @@ After the next fast scan, run `docker compose logs pinchflat` and look for `Fetc
 
 Once you're done, put `LOG_LEVEL` back the way it was and run `docker compose up -d pinchflat` again.
 
+## Library storage
+
+Click **Library size** on Home. The bar at the top shows the five largest sources and groups the rest under **Other**. The list below includes every source with downloads, largest first. Click a source or its profile to open it.
+
+Switch to **Media profiles** to group downloads by the profile each source uses now. If you change a source's profile, its existing videos count toward the new profile too.
+
+Each percentage uses the whole library, even on later pages. Pinchflat+ adds up recorded video sizes without scanning your drive. Videos with unknown sizes still count toward the video total, but they're left out of the size and percentages. Thumbnails, sidecar files and temporary downloads aren't included either.
+
+If you're trying to keep the drive from filling up, [set a free space limit](#pause-downloads-when-space-runs-low). That uses the space left on the drive.
+
 ## Pause downloads when space runs low
 
 Set `MIN_FREE_SPACE_GB` under the Pinchflat+ service in Compose and recreate the container.

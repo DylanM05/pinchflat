@@ -1,0 +1,106 @@
+<.link href={~p"/"} class="inline-flex items-center gap-1 text-sm hover:text-white">
+  <.icon name="hero-arrow-left" class="h-4 w-4" /> Home
+</.link>
+<div class="my-5 flex flex-wrap items-center justify-between gap-4">
+  <h1 class="text-title-md2 font-bold text-white">Library storage</h1>
+  <nav aria-label="Group storage by" class="flex rounded-lg border border-strokedark p-1 text-sm font-semibold">
+    <.link
+      :for={{key, label} <- [{"sources", "Sources"}, {"profiles", "Media profiles"}]}
+      href={~p"/storage?group=#{key}"}
+      aria-current={@group == key && "page"}
+      class={["rounded-md px-4 py-2 hover:text-white", @group == key && "bg-primary text-white"]}
+    >
+      {label}
+    </.link>
+  </nav>
+</div>
+<section class="rounded-lg border border-strokedark bg-boxdark p-5 sm:p-7" aria-label="Library totals">
+  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+    <h2 class="text-title-lg font-bold text-white">
+      <.readable_filesize :if={@unknown != @videos or @videos == 0} byte_size={@total} />
+      <span :if={@unknown == @videos and @videos > 0}>Size unknown</span>
+    </h2>
+    <span><.localized_number number={@videos} /> <.pluralize count={@videos} word="video" /></span>
+    <span :if={@unknown > 0} class="text-amber-400">Size unknown for {@unknown}</span>
+  </div>
+  <div :if={@total > 0} class="mt-5">
+    <div class="flex h-5 overflow-hidden rounded-md" aria-hidden="true">
+      <div
+        :for={{row, rank} <- Enum.with_index(@leaders)}
+        class={storage_color(rank)}
+        style={"width: #{100 * row.bytes / @total}%"}
+      >
+      </div>
+      <div :if={@other > 0} class="bg-bodydark2" style={"width: #{100 * @other / @total}%"}></div>
+    </div>
+    <ul class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      <li :for={{row, rank} <- Enum.with_index(@leaders)} class="flex min-w-0 items-center gap-2">
+        <span class={["h-2.5 w-2.5 shrink-0 rounded-full", storage_color(rank)]}></span>
+        <span class="max-w-48 truncate" title={row.name}>{row.name}</span>
+        <span class="font-semibold text-white">{share(row.bytes, @total)}</span>
+      </li>
+      <li :if={@other > 0} class="flex items-center gap-2">
+        <span class="h-2.5 w-2.5 rounded-full bg-bodydark2"></span>
+        Other <span class="font-semibold text-white">{share(@other, @total)}</span>
+      </li>
+    </ul>
+  </div>
+  <p class="mt-4 text-sm">
+    Shares use recorded video sizes only. Thumbnails, sidecar files and unknown sizes are excluded.
+  </p>
+</section>
+<p :if={@videos == 0} class="py-12 text-center">Your downloads will appear here after the first video finishes.</p>
+<section :if={@videos > 0} class="mt-7">
+  <h2 class="mb-3 text-lg font-semibold text-white">
+    {if @group == "sources", do: "By source", else: "By media profile"}
+  </h2>
+  <ul class="divide-y divide-strokedark rounded-lg border border-strokedark bg-boxdark">
+    <li :for={{row, rank} <- Enum.with_index(@rows)} id={"storage-#{row.id}"} class="px-5 py-4 sm:px-7">
+      <div class="flex items-start justify-between gap-4">
+        <div class="min-w-0">
+          <.link
+            href={if @group == "sources", do: ~p"/sources/#{row.id}", else: ~p"/media_profiles/#{row.id}"}
+            class="break-words font-semibold text-white hover:underline"
+          >
+            {row.name}
+          </.link>
+          <div class="mt-1 flex flex-wrap gap-x-3 text-sm">
+            <.link
+              :if={@group == "sources"}
+              href={~p"/media_profiles/#{row.profile_id}"}
+              class="break-all hover:underline"
+            >
+              {row.profile}
+            </.link>
+            <span :if={@group == "profiles"}>{row.sources} <.pluralize word="source" count={row.sources} /></span>
+            <span>{row.videos} <.pluralize word="video" count={row.videos} /></span>
+            <span :if={row.unknown > 0} class="text-amber-400">{row.unknown} unknown</span>
+          </div>
+        </div>
+        <div class="shrink-0 text-right tabular-nums">
+          <div class="font-semibold text-white">
+            <.readable_filesize :if={row.bytes} byte_size={row.bytes} />
+            <span :if={is_nil(row.bytes)}>Unknown</span>
+          </div>
+          <span :if={row.bytes && @total > 0} class="text-sm">{share(row.bytes, @total)}</span>
+        </div>
+      </div>
+      <div :if={row.bytes && @total > 0} class="mt-3 h-1.5 rounded-full bg-strokedark" aria-hidden="true">
+        <div
+          class={["h-full rounded-full", storage_color(if @page == 1, do: rank, else: 5)]}
+          style={"width: #{100 * row.bytes / @total}%"}
+        >
+        </div>
+      </div>
+    </li>
+  </ul>
+  <nav :if={@pages > 1} aria-label="Storage pages" class="mt-5 flex justify-center gap-5">
+    <.link :if={@page > 1} href={~p"/storage?group=#{@group}&page=#{@page - 1}"} class="text-white hover:underline">
+      Previous
+    </.link>
+    <span>Page {@page} of {@pages}</span>
+    <.link :if={@page < @pages} href={~p"/storage?group=#{@group}&page=#{@page + 1}"} class="text-white hover:underline">
+      Next
+    </.link>
+  </nav>
+</section>
