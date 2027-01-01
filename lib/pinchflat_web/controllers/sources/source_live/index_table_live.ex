@@ -183,9 +183,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
       |> Repo.all()
 
     totals = download_totals(sources)
-    largest = Enum.reduce(totals, 0, fn {_, stats}, acc -> max(stats.bytes || 0, acc) end)
-    rows = Enum.map(sources, &Map.put(&1, :downloads, Map.get(totals, &1.id, %{count: 0, unknown: 0, bytes: 0})))
-    assign(socket, sources: rows, largest: largest)
+    assign(socket, sources: Enum.map(sources, &Map.put(&1, :download_count, Map.get(totals, &1.id, 0))))
   end
 
   defp download_totals([]), do: %{}
@@ -197,9 +195,7 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLive do
       where: m.source_id in ^ids,
       where: ^MediaQuery.downloaded(),
       group_by: m.source_id,
-      select:
-        {m.source_id,
-         %{count: count(m.id), bytes: sum(m.media_size_bytes), unknown: count(m.id) - count(m.media_size_bytes)}}
+      select: {m.source_id, count(m.id)}
     )
     |> Repo.all()
     |> Map.new()

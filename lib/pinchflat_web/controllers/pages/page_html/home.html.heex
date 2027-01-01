@@ -23,12 +23,15 @@
         <.localized_number number={@media_item_count} />
       </span>
     </a>
-    <div class="rounded-lg border border-strokedark bg-boxdark px-4 py-6 text-center">
+    <.link
+      href={~p"/storage"}
+      class="rounded-lg border border-strokedark bg-boxdark px-4 py-6 text-center hover:border-primary"
+    >
       <span class="font-medium text-bodydark">Library size</span>
       <span class="block text-title-md font-bold text-white">
         <.readable_filesize byte_size={@media_item_size} />
       </span>
-    </div>
+    </.link>
   </div>
   <nav aria-label="Downloads" class="my-5 flex gap-4 border-b border-strokedark text-sm font-semibold sm:gap-7">
     <a

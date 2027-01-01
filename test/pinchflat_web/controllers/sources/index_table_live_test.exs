@@ -57,46 +57,13 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
     assert has_element?(view, "a[href*='tab-downloaded']", ~r/1\s+video/)
   end
 
-  test "compares known video sizes on the current page and rescales after search", %{conn: conn} do
-    small = source_fixture(custom_name: "Alpha")
-    big = source_fixture(custom_name: "Beta")
-    other = source_fixture(custom_name: "Gamma")
-
-    for {source, bytes} <- [{small, 512}, {small, 512}, {small, nil}, {big, 2048}, {other, 4096}] do
-      Pinchflat.MediaFixtures.media_item_fixture(source_id: source.id, media_size_bytes: bytes)
-    end
-
-    Pinchflat.MediaFixtures.media_item_fixture(source_id: small.id, media_filepath: nil, media_size_bytes: 9999)
-
-    session = Map.put(create_session(), "results_per_page", 2)
-    {:ok, view, _} = live_isolated(conn, IndexTableLive, session: session)
-    assert has_element?(view, "#storage-#{small.id}", "1.0 KB")
-    assert has_element?(view, "#storage-#{small.id}", "1 unknown")
-    assert has_element?(view, "#storage-#{small.id} [style='width: 50.0%']")
-    assert has_element?(view, "#storage-#{big.id} [style='width: 100.0%']")
-    click_element(view, ".pagination-next")
-    assert has_element?(view, "#storage-#{other.id} [style='width: 100.0%']")
-    view |> form("#source-search", search: "Alpha") |> render_change()
-    assert has_element?(view, "#storage-#{small.id} [style='width: 100.0%']")
-  end
-
-  test "distinguishes unknown sizes from empty sources without dividing by zero", %{conn: conn} do
-    empty = source_fixture()
-    unknown = source_fixture()
-    Pinchflat.MediaFixtures.media_item_fixture(source_id: unknown.id, media_size_bytes: nil)
-    {:ok, view, _} = live_isolated(conn, IndexTableLive, session: create_session())
-    assert has_element?(view, "#storage-#{unknown.id}", "1 unknown")
-    refute has_element?(view, "#storage-#{unknown.id} span[x-data]")
-    assert has_element?(view, "#storage-#{empty.id}", "0.0 B")
-    refute has_element?(view, "[id^=storage-] [style]")
-  end
-
   describe "initial rendering" do
     test "lists all sources", %{conn: conn} do
       source = source_fixture()
 
       {:ok, _view, html} = live_isolated(conn, IndexTableLive, session: create_session())
 
+      refute html =~ "Video size"
       assert html =~ source.custom_name
     end
 
