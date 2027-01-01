@@ -71,7 +71,8 @@ defmodule PinchflatWeb.Sources.SourceLive.IndexTableLiveTest do
       source_fixture(fast_index: true, cookie_behaviour: :when_needed, download_media: false)
       {:ok, view, html} = live_isolated(conn, IndexTableLive, session: create_session())
       assert html =~ "Every 10 min"
-      assert html =~ "When needed"
+      refute has_element?(view, "th", "Cookies")
+      refute has_element?(view, "tbody td", "When needed")
       assert has_element?(view, "tbody td", "Off")
       refute has_element?(view, "th", "Pending")
     end
