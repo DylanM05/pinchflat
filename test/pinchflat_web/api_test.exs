@@ -66,9 +66,22 @@ defmodule PinchflatWeb.ApiTest do
     Access.create("phone", ["status:read"])
     Access.set_enabled(true)
     restart(Map.put(env, "API_FORCE_DISABLE", "true"))
+    assert %{env_count: nil, enabled: false} = Access.status()
     assert {:error, :forced_off} = Access.set_enabled(true)
     restart(Map.merge(env, @proxy))
     assert Access.status().mode == "off"
+    check(request(), 404)
+  end
+
+  test "forced off survives a startup error during configuration validation" do
+    env = Map.put(@proxy, "API_TOKEN_DIGESTS", entry(@token))
+    boot(env)
+    check(request(), 200)
+    stop_supervised!(Access)
+    invalid = %{"API_PROXY_IP" => "invalid", "API_FORCE_DISABLE" => "true"}
+    assert_raise ArgumentError, fn -> Access.init({:boot, invalid}) end
+    boot(env)
+    assert %{mode: "off", env_count: 1} = Access.status()
     check(request(), 404)
   end
 
@@ -116,13 +129,24 @@ defmodule PinchflatWeb.ApiTest do
     results = 1..2 |> Task.async_stream(fn _ -> Access.rotate(id, 1) end) |> Enum.map(&elem(&1, 1))
     assert [{:ok, ^id, token}] = Enum.filter(results, &match?({:ok, _, _}, &1))
     assert {:error, :stale} in results
+    ref = make_ref()
+    event = Repo.config()[:telemetry_prefix] ++ [:query]
+    :ok = :telemetry.attach(ref, event, &__MODULE__.observe_delete/4, self())
+    on_exit(fn -> :telemetry.detach(ref) end)
     assert {:error, :stale} = Access.revoke(id, 1)
+    assert_received {:during_delete, nil}
+    check(request(@path, token), 200)
+    check(request(), 429)
+    check(request(@path, old), 429)
     assert {:error, :stale} = Access.rotate("invalid", nil)
     assert {:error, :duplicate_name} = Access.create("phone", ["status:read"])
     check(request(@path, token), 200)
     check(request(), 429)
     check(request(@path, old), 429)
   end
+
+  def observe_delete(_, _, %{query: "DELETE" <> _}, caller), do: send(caller, {:during_delete, Access.config()})
+  def observe_delete(_, _, _, _), do: :ok
 
   test "successful and rejected requests never query SQLite" do
     boot(@proxy)
@@ -140,6 +164,54 @@ defmodule PinchflatWeb.ApiTest do
   end
 
   def report_query(_, _, _, caller), do: send(caller, :sql)
+
+  for outcome <- [:commit, :rollback] do
+    @tag :tmp_dir
+    test "startup waits for a pending revocation to #{outcome}", %{tmp_dir: dir} do
+      repo =
+        start_supervised!(
+          {Repo,
+           name: nil,
+           database: Path.join(dir, "api.db"),
+           pool: DBConnection.ConnectionPool,
+           pool_size: 1,
+           busy_timeout: 5000}
+        )
+
+      Repo.put_dynamic_repo(repo)
+      Repo.query!("CREATE TABLE api_access (id INTEGER PRIMARY KEY, mode TEXT)")
+      Repo.query!("INSERT INTO api_access VALUES (1, 'on')")
+      Repo.query!("CREATE TABLE api_keys (id BLOB PRIMARY KEY, name TEXT, generation INTEGER, digest BLOB)")
+      Repo.insert!(%PinchflatWeb.Api.Key{name: "phone", digest: :crypto.hash(:sha256, @token)})
+      caller = self()
+
+      {:ok, writer} = Exqlite.Sqlite3.open(Path.join(dir, "api.db"))
+      on_exit(fn -> Exqlite.Sqlite3.close(writer) end)
+      :ok = Exqlite.Sqlite3.execute(writer, "BEGIN IMMEDIATE; DELETE FROM api_keys;")
+      assert Repo.aggregate(PinchflatWeb.Api.Key, :count) == 1
+
+      reader =
+        Task.async(fn ->
+          Repo.put_dynamic_repo(repo)
+          send(caller, :starting)
+          {:ok, _} = Access.init({:boot, @proxy})
+          send(caller, :published)
+
+          receive do
+            :stop -> :ok
+          end
+        end)
+
+      assert_receive :starting, 2000
+      refute_receive :published, 150
+      check(request(), 404)
+      :ok = Exqlite.Sqlite3.execute(writer, unquote(if outcome == :commit, do: "COMMIT", else: "ROLLBACK"))
+      assert_receive :published, 2000
+      check(request(), unquote(if outcome == :commit, do: 404, else: 200))
+      send(reader.pid, :stop)
+      Task.await(reader)
+    end
+  end
 
   test "an interrupted publication cannot reopen a committed rotation" do
     owner = boot(@proxy)

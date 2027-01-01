@@ -89,12 +89,15 @@ defmodule PinchflatWeb.Api.Access do
     proxy = vars["API_PROXY_IP"]
     entries = unless forced and is_nil(proxy), do: vars["API_TOKEN_DIGESTS"]
     env = configure(entries, proxy) || %{tokens: [], proxy: nil}
-    init(Map.put(env, :forced, forced))
+    count = unless forced and is_nil(proxy) and not is_nil(vars["API_TOKEN_DIGESTS"]), do: length(env.tokens)
+    init(Map.merge(env, %{forced: forced, env_count: count}))
   end
 
   def init(env) do
     :ets.new(__MODULE__, [:named_table, :protected, read_concurrency: true])
-    state = Map.merge(env, Key.load(env))
+    # Wait for any pending writer before publishing credentials from a WAL snapshot.
+    {:ok, saved} = Repo.transact(fn -> {:ok, Key.load(env)} end, mode: :immediate)
+    state = Map.merge(env, saved)
     {:ok, reset(state)}
   end
 
@@ -104,8 +107,8 @@ defmodule PinchflatWeb.Api.Access do
   @impl true
   def handle_call(:status, _, state) do
     keys = Enum.map(state.keys, &Map.take(&1, [:id, :name, :generation]))
-    info = Map.take(state, [:mode, :proxy, :forced])
-    {:reply, Map.merge(info, %{keys: keys, env_count: length(state.tokens), enabled: config() != nil}), state}
+    info = Map.take(state, [:mode, :proxy, :forced, :env_count])
+    {:reply, Map.merge(info, %{keys: keys, enabled: config() != nil}), state}
   end
 
   def handle_call({:change, command}, _, state) do
@@ -113,10 +116,10 @@ defmodule PinchflatWeb.Api.Access do
     # ETS table disappears and its supervisor reloads the committed state.
     result =
       Repo.transact(fn ->
+        :ets.delete(__MODULE__, :config)
+
         with {:ok, value} <- Key.apply_change(command, state) do
-          updated = Key.load(state)
-          :ets.delete(__MODULE__, :config)
-          {:ok, {value, updated}}
+          {:ok, {value, Key.load(state)}}
         end
       end)
 

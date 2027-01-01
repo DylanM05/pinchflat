@@ -118,7 +118,10 @@ New requests can briefly return 404 while changes are saved. Existing rate limit
 
 Set `API_FORCE_DISABLE: 'true'` under `environment` and recreate the container. This saves Off even if Docker tokens are still set and the proxy IP is missing. Removing the override won't turn access back on. Removing just the proxy and Docker tokens suspends access, but restoring the proxy can reactivate managed keys if the saved setting is On.
 
-Before restoring a backup or rolling back, close the API route at the proxy. A backup can contain revoked keys and older releases may ignore the switch. Start with the override set, review the keys and revoke any you no longer trust. Keep the proxy route closed until you've verified access.
+Close the API route at the proxy before restoring a backup or rolling back. Keep it closed until you've verified access.
+
+- **Restoring a backup:** Start with the override set. A backup can contain revoked keys. Review the keys and revoke any you no longer trust. If the proxy IP is missing, `env_count: nil` means Docker tokens weren't checked. Review `API_TOKEN_DIGESTS` in Compose before enabling access.
+- **Rolling back to an older release:** Remove both `API_TOKEN_DIGESTS` and `API_PROXY_IP` before starting the older container. Older releases can ignore the override and may not support the commands below.
 
 Check the saved mode, managed key names and generations from the running container.
 
