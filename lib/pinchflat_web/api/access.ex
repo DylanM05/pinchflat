@@ -2,20 +2,46 @@ defmodule PinchflatWeb.Api.Access do
   @moduledoc "Fixed-size API credentials and request counters, local to this instance."
   use GenServer
 
+  alias Pinchflat.Repo
+  alias PinchflatWeb.Api.Key
+
   @scopes ~w(status:read)
   @window 60_000
 
   # Endpoint tests own their fixtures, regardless of the host environment.
   def start_link(:test), do: :ignore
 
-  def start_link(_) do
-    case configure(System.get_env("API_TOKEN_DIGESTS"), System.get_env("API_PROXY_IP")) do
-      nil -> :ignore
-      config -> GenServer.start_link(__MODULE__, config)
+  def start_link(env) when is_atom(env) do
+    start_link(Map.new(~w(API_TOKEN_DIGESTS API_PROXY_IP API_FORCE_DISABLE), &{&1, System.get_env(&1)}))
+  end
+
+  def start_link(env) when is_map(env), do: GenServer.start_link(__MODULE__, {:boot, env}, name: __MODULE__)
+
+  def status, do: GenServer.call(__MODULE__, :status)
+  def set_enabled(true), do: change({:mode, "on"})
+  def set_enabled(false), do: change({:mode, "off"})
+
+  def create(name, ["status:read"]) when is_binary(name) and byte_size(name) <= 100 do
+    case String.trim(name) do
+      "" -> {:error, :invalid_name}
+      label -> issue(fn digest -> {:create, label, digest} end)
     end
   end
 
+  def create(_, _), do: {:error, :invalid_key}
+
+  def rotate(id, generation), do: issue(fn digest -> {:rotate, id, generation, digest} end)
+  def revoke(id, generation), do: change({:revoke, id, generation})
+
+  defp issue(command) do
+    token = Base.encode16(:crypto.strong_rand_bytes(32), case: :lower)
+    with {:ok, id} <- change(command.(:crypto.hash(:sha256, token))), do: {:ok, id, token}
+  end
+
+  defp change(command), do: GenServer.call(__MODULE__, {:change, command})
+
   def configure(nil, nil), do: nil
+  def configure(nil, proxy), do: %{tokens: [], proxy: parse_proxy(proxy)}
 
   def configure(value, proxy) when is_binary(value) and byte_size(value) <= 8192 do
     entries = String.split(value, ",")
@@ -51,24 +77,88 @@ defmodule PinchflatWeb.Api.Access do
   defp invalid!, do: raise(ArgumentError, "Invalid API_TOKEN_DIGESTS or API_PROXY_IP configuration")
 
   @impl true
-  def init(config) do
+  def init({:boot, vars}) do
+    forced =
+      case vars["API_FORCE_DISABLE"] do
+        "true" -> true
+        value when value in [nil, "false"] -> false
+        _ -> raise ArgumentError, "API_FORCE_DISABLE must be true or false"
+      end
+
+    if forced, do: Key.save_mode!("off")
+    proxy = vars["API_PROXY_IP"]
+    entries = unless forced and is_nil(proxy), do: vars["API_TOKEN_DIGESTS"]
+    env = configure(entries, proxy) || %{tokens: [], proxy: nil}
+    init(Map.put(env, :forced, forced))
+  end
+
+  def init(env) do
     :ets.new(__MODULE__, [:named_table, :protected, read_concurrency: true])
-    reset(config)
-    {:ok, config}
+    state = Map.merge(env, Key.load(env))
+    {:ok, reset(state)}
   end
 
   @impl true
-  def handle_info(:reset, config) do
-    reset(config)
-    {:noreply, config}
+  def handle_info(:reset, state), do: {:noreply, reset(state)}
+
+  @impl true
+  def handle_call(:status, _, state) do
+    keys = Enum.map(state.keys, &Map.take(&1, [:id, :name, :generation]))
+    info = Map.take(state, [:mode, :proxy, :forced])
+    {:reply, Map.merge(info, %{keys: keys, env_count: length(state.tokens), enabled: config() != nil}), state}
   end
 
-  # Swap the entire window at once. Untrusted input never allocates a bucket.
-  defp reset(config) do
-    tokens = for {digest, scopes} <- config.tokens, do: {digest, scopes, :atomics.new(1, [])}
-    window = %{tokens: tokens, proxy: config.proxy, rejected: :atomics.new(1, [])}
-    :ets.insert(__MODULE__, {:config, window})
-    Process.send_after(self(), :reset, @window)
+  def handle_call({:change, command}, _, state) do
+    # Close the read path before committing. If publication fails, the owner's
+    # ETS table disappears and its supervisor reloads the committed state.
+    result =
+      Repo.transact(fn ->
+        with {:ok, value} <- Key.apply_change(command, state) do
+          updated = Key.load(state)
+          :ets.delete(__MODULE__, :config)
+          {:ok, {value, updated}}
+        end
+      end)
+
+    case result do
+      {:ok, {value, updated}} ->
+        :telemetry.execute([:pinchflat, :api, :committed], %{count: 1})
+        {:reply, {:ok, value}, publish(Map.merge(state, updated))}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, publish(state)}
+    end
+  end
+
+  defp reset(state) do
+    if state.proxy, do: Process.send_after(self(), :reset, @window)
+    publish(Map.merge(state, %{counters: %{}, rejected: :atomics.new(1, [])}))
+  end
+
+  defp publish(state) do
+    managed = for key <- state.keys, do: {key.digest, ["status:read"]}
+    all = state.tokens ++ managed
+
+    counters =
+      Map.new(all, fn {digest, _} ->
+        {digest, Map.get_lazy(state.counters, digest, fn -> :atomics.new(1, []) end)}
+      end)
+
+    active =
+      case state.mode do
+        "inherit" -> state.tokens
+        "on" -> all
+        "off" -> []
+      end
+
+    if state.proxy && active != [] do
+      tokens = for {digest, scopes} <- active, do: {digest, scopes, Map.fetch!(counters, digest)}
+      :ets.insert(__MODULE__, {:config, %{tokens: tokens, proxy: state.proxy, rejected: state.rejected}})
+    else
+      :ets.delete(__MODULE__, :config)
+    end
+
+    %{state | counters: counters}
   end
 
   def config do

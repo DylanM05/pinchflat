@@ -72,7 +72,7 @@ api.example.com {
 }
 ```
 
-Both API variables are required to enable access. Use the proxy's IP on the dedicated network, not the client's IP or a subnet. With `ENABLE_IPV6` set, an IPv4 proxy address also matches its IPv4-mapped IPv6 form.
+The example uses Docker-managed tokens. On a fresh install you can set just `API_PROXY_IP` and leave out `API_TOKEN_DIGESTS` to start with access disabled. Don't leave an empty value in Compose. Use the proxy's IP on the dedicated network, not the client's IP or a subnet. With `ENABLE_IPV6` set, an IPv4 proxy address also matches its IPv4-mapped IPv6 form.
 
 Keep this network private to the two containers. Pinchflat+ checks the socket peer against `API_PROXY_IP` and requires a single `X-Forwarded-Proto: https` header. Don't trust a shared Docker gateway or publish the backend port. A host proxy can share that gateway address with other processes. For a prefix like `/pinchflat`, match the full original URI `/pinchflat/api/v1/status` and add `uri strip_prefix /pinchflat` inside the matched block before forwarding. Keep any UI routes behind their own authentication.
 
@@ -102,7 +102,41 @@ Pinchflat+ still checks credentials on every trusted request. Keep access privat
 
 ## Rotate or revoke a token
 
-To rotate a token, add the new digest, recreate the container, switch the client, then remove the old digest and recreate again. To disable the API, remove both API variables from Compose and recreate the container.
+For a Docker-managed token, add the new digest, recreate the container, switch the client, then remove the old digest and recreate again. Keep the same config volume and database. If you're already using Docker tokens, upgrading doesn't change which ones work.
+
+## How access is saved
+
+Pinchflat+ stores the access setting and up to 32 named keys in SQLite, separate from the 32 Docker tokens. Only the digest is saved for each secret. The only permission is `status:read`. Settings controls aren't available in this release.
+
+- **Inherit** is the default. Only Docker tokens work.
+- **On** accepts both kinds of keys. It requires a proxy and at least one key. Losing the last key while On saves Off.
+- **Off** blocks both kinds of keys across restarts. Creating a key doesn't turn access on.
+
+New requests can briefly return 404 while changes are saved. Existing rate limits survive key changes, but reset when the access process restarts. If a managed key is rotated and you lose the response, check its generation and rotate it again. The old key stays revoked and the replacement can't be displayed again.
+
+## Emergency shutdown and recovery
+
+Set `API_FORCE_DISABLE: 'true'` under `environment` and recreate the container. This saves Off even if Docker tokens are still set and the proxy IP is missing. Removing the override won't turn access back on. Removing just the proxy and Docker tokens suspends access, but restoring the proxy can reactivate managed keys if the saved setting is On.
+
+Before restoring a backup or rolling back, close the API route at the proxy. A backup can contain revoked keys and older releases may ignore the switch. Start with the override set, review the keys and revoke any you no longer trust. Keep the proxy route closed until you've verified access.
+
+Check the saved mode, managed key names and generations from the running container.
+
+```sh
+docker compose exec pinchflat /app/bin/pinchflat rpc 'IO.inspect(PinchflatWeb.Api.Access.status())'
+```
+
+To revoke a managed key, replace `KEY_ID` and `GENERATION` with the ID and generation you just checked.
+
+```sh
+docker compose exec pinchflat /app/bin/pinchflat rpc 'IO.inspect(PinchflatWeb.Api.Access.revoke("KEY_ID", GENERATION))'
+```
+
+Remove the override, restore the proxy configuration and recreate the container. When you're ready to enable **all** configured keys, run the following command.
+
+```sh
+docker compose exec pinchflat /app/bin/pinchflat rpc 'IO.inspect(PinchflatWeb.Api.Access.set_enabled(true))'
+```
 
 ## Test the release
 

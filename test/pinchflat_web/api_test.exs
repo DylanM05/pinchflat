@@ -1,5 +1,5 @@
 defmodule PinchflatWeb.ApiTest do
-  use ExUnit.Case
+  use Pinchflat.DataCase
   require Logger
   import ExUnit.CaptureLog
   import Plug.Conn
@@ -14,6 +14,194 @@ defmodule PinchflatWeb.ApiTest do
   @peer {172, 30, 0, 2}
 
   defp entry(token), do: Base.encode16(:crypto.hash(:sha256, token), case: :lower) <> "=status:read"
+
+  @proxy %{"API_PROXY_IP" => "172.30.0.2"}
+
+  defp boot(vars) do
+    start_supervised!({Access, vars})
+  end
+
+  defp restart(vars) do
+    stop_supervised!(Access)
+    boot(vars)
+  end
+
+  test "proxy-only startup stays closed until enabled and revoking the last key saves off" do
+    boot(@proxy)
+    assert {:error, :no_keys} = Access.set_enabled(true)
+    assert {:error, :invalid_key} = Access.create("phone", ["admin"])
+    assert {:error, :invalid_name} = Access.create(" ", ["status:read"])
+    assert {:ok, id, token} = Access.create("phone", ["status:read"])
+    assert [%{id: ^id, name: "phone", generation: 1} = info] = Access.status().keys
+    refute Map.has_key?(info, :digest)
+    assert Repo.get!(PinchflatWeb.Api.Key, id).digest == :crypto.hash(:sha256, token)
+    check(request(@path, token), 404)
+    assert {:ok, "on"} = Access.set_enabled(true)
+    restart(@proxy)
+    check(request(@path, token), 200)
+    assert {:ok, ^id} = Access.revoke(id, 1)
+    assert {:ok, _, replacement} = Access.create("phone", ["status:read"])
+    restart(@proxy)
+    assert Access.status().mode == "off"
+    check(request(@path, replacement), 404)
+  end
+
+  test "legacy keys work independently until managed access is enabled; off covers both" do
+    env = Map.put(@proxy, "API_TOKEN_DIGESTS", entry(@token))
+    boot(env)
+    {:ok, _, managed} = Access.create("tablet", ["status:read"])
+    check(request(), 200)
+    check(request(@path, managed), 401)
+    Access.set_enabled(true)
+    check(request(@path, managed), 200)
+    Access.set_enabled(false)
+    restart(Map.put(env, "API_TOKEN_DIGESTS", entry(@second)))
+    check(request(@path, @second), 404)
+    check(request(@path, managed), 404)
+  end
+
+  test "forced off persists even with a missing proxy and existing environment credentials" do
+    env = %{"API_TOKEN_DIGESTS" => entry(@token)}
+    boot(Map.merge(env, @proxy))
+    Access.create("phone", ["status:read"])
+    Access.set_enabled(true)
+    restart(Map.put(env, "API_FORCE_DISABLE", "true"))
+    assert {:error, :forced_off} = Access.set_enabled(true)
+    restart(Map.merge(env, @proxy))
+    assert Access.status().mode == "off"
+    check(request(), 404)
+  end
+
+  test "removing the proxy suspends managed access without changing the saved mode" do
+    boot(@proxy)
+    {:ok, _, token} = Access.create("phone", ["status:read"])
+    Access.set_enabled(true)
+    restart(%{})
+    check(request(@path, token), 404)
+    restart(@proxy)
+    check(request(@path, token), 200)
+    restart(Map.put(@proxy, "API_FORCE_DISABLE", "true"))
+    check(request(@path, token), 404)
+    assert {:error, :forced_off} = Access.set_enabled(true)
+    restart(@proxy)
+    check(request(@path, token), 404)
+  end
+
+  test "losing the last environment key persists off on startup" do
+    boot(Map.put(@proxy, "API_TOKEN_DIGESTS", entry(@token)))
+    Access.set_enabled(true)
+    restart(%{})
+    assert {:error, :no_proxy} = Access.set_enabled(true)
+    restart(@proxy)
+    assert Access.status().mode == "off"
+  end
+
+  test "32 managed credentials coexist with a full environment configuration" do
+    entries = Enum.map_join(1..32, ",", fn n -> entry(Base.encode16(<<n::256>>, case: :lower)) end)
+    boot(Map.put(@proxy, "API_TOKEN_DIGESTS", entries))
+    for i <- 1..32, do: assert({:ok, _, _} = Access.create("client #{i}", ["status:read"]))
+    assert {:error, :limit} = Access.create("extra", ["status:read"])
+    assert %{env_count: 32, keys: keys} = Access.status()
+    assert length(keys) == 32
+    collision = %{tokens: [{hd(Repo.all(PinchflatWeb.Api.Key)).digest, ["status:read"]}]}
+    assert_raise ArgumentError, fn -> PinchflatWeb.Api.Key.load(collision) end
+  end
+
+  test "only one competing rotation succeeds, stale changes and rollback preserve access and quotas" do
+    boot(Map.put(@proxy, "API_TOKEN_DIGESTS", entry(@token)))
+    {:ok, id, old} = Access.create("phone", ["status:read"])
+    Access.set_enabled(true)
+    for _ <- 1..60, do: check(request(), 200)
+    for _ <- 1..600, do: check(request(@path, "bad"), 401)
+    results = 1..2 |> Task.async_stream(fn _ -> Access.rotate(id, 1) end) |> Enum.map(&elem(&1, 1))
+    assert [{:ok, ^id, token}] = Enum.filter(results, &match?({:ok, _, _}, &1))
+    assert {:error, :stale} in results
+    assert {:error, :stale} = Access.revoke(id, 1)
+    assert {:error, :stale} = Access.rotate("invalid", nil)
+    assert {:error, :duplicate_name} = Access.create("phone", ["status:read"])
+    check(request(@path, token), 200)
+    check(request(), 429)
+    check(request(@path, old), 429)
+  end
+
+  test "successful and rejected requests never query SQLite" do
+    boot(@proxy)
+    {:ok, _, token} = Access.create("phone", ["status:read"])
+    Access.set_enabled(true)
+    event = Repo.config()[:telemetry_prefix] ++ [:query]
+    ref = make_ref()
+    :ok = :telemetry.attach(ref, event, &__MODULE__.report_query/4, self())
+    on_exit(fn -> :telemetry.detach(ref) end)
+    check(request(@path, token), 200)
+    check(request(), 401)
+    refute_received :sql
+    Repo.all(PinchflatWeb.Api.Key)
+    assert_received :sql
+  end
+
+  def report_query(_, _, _, caller), do: send(caller, :sql)
+
+  test "an interrupted publication cannot reopen a committed rotation" do
+    owner = boot(@proxy)
+    {:ok, id, old} = Access.create("phone", ["status:read"])
+    Access.set_enabled(true)
+    pause_publication()
+    caller = self()
+
+    spawn(fn ->
+      catch_exit(Access.rotate(id, 1))
+      send(caller, :interrupted)
+    end)
+
+    assert_receive {:committed, ^owner}, 2000
+    assert Repo.get!(PinchflatWeb.Api.Key, id).generation == 2
+    check(request(@path, old), 404)
+    Process.exit(owner, :kill)
+    assert_receive :interrupted, 2000
+    stop_supervised!(Access)
+    boot(@proxy)
+    check(request(@path, old), 401)
+    assert [%{generation: 2}] = Access.status().keys
+    assert {:ok, ^id, new} = Access.rotate(id, 2)
+    check(request(@path, new), 200)
+  end
+
+  test "revocation and shutdown deny fresh requests before publication" do
+    owner = boot(Map.put(@proxy, "API_TOKEN_DIGESTS", entry(@token)))
+    {:ok, id, token} = Access.create("phone", ["status:read"])
+    Access.set_enabled(true)
+    pause_publication()
+    revoke = Task.async(fn -> Access.revoke(id, 1) end)
+    assert_receive {:committed, ^owner}, 2000
+    check(request(@path, token), 404)
+    send(owner, :publish)
+    assert {:ok, ^id} = Task.await(revoke)
+    check(request(@path, token), 401)
+    pause_publication()
+    disable = Task.async(fn -> Access.set_enabled(false) end)
+    assert_receive {:committed, ^owner}, 2000
+    check(request(), 404)
+    send(owner, :publish)
+    assert {:ok, "off"} = Task.await(disable)
+    check(request(), 404)
+  end
+
+  defp pause_publication do
+    ref = make_ref()
+    :ok = :telemetry.attach(ref, [:pinchflat, :api, :committed], &__MODULE__.pause/4, {ref, self()})
+    on_exit(fn -> :telemetry.detach(ref) end)
+  end
+
+  def pause(_, _, _, {ref, caller}) do
+    :telemetry.detach(ref)
+    send(caller, {:committed, self()})
+
+    receive do
+      :publish -> :ok
+    after
+      5000 -> exit(:timeout)
+    end
+  end
 
   defp enable do
     config = Access.configure(entry(@token) <> "," <> entry(@second), "172.30.0.2")
