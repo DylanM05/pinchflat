@@ -99,26 +99,10 @@
           {source.custom_name}
         </.link>
         <.link class="text-sm text-bodydark hover:underline" href={~p"/sources/#{source.id}/#tab-downloaded"}>
-          <.localized_number number={source.downloads.count} />
-          <.pluralize count={source.downloads.count} word="video" />
+          <.localized_number number={source.download_count} />
+          <.pluralize count={source.download_count} word="video" />
         </.link>
       </span>
-    </:col>
-    <:col :let={source} label="Video size">
-      <div id={"storage-#{source.id}"} class="min-w-28 text-sm">
-        <.readable_filesize :if={source.downloads.bytes} byte_size={source.downloads.bytes} />
-        <span :if={source.downloads.unknown > 0} class="text-bodydark">
-          {source.downloads.unknown} unknown
-        </span>
-        <div
-          :if={@largest > 0 and not is_nil(source.downloads.bytes)}
-          class="mt-1 h-1.5 rounded-full bg-strokedark"
-          aria-hidden="true"
-        >
-          <div class="h-full rounded-full bg-primary" style={"width: #{100 * source.downloads.bytes / @largest}%"}>
-          </div>
-        </div>
-      </div>
     </:col>
     <:col :let={source} label="Profile" sort_key="media_profile_name" class="truncate max-w-xs">
       <.link href={~p"/media_profiles/#{source.media_profile_id}"} class="hover:underline">
@@ -149,9 +133,6 @@
     </:col>
   </.table>
 
-  <p :if={@sources != []} class="px-4 pt-3 text-sm">
-    Bars compare recorded video sizes with the largest total on this page. Unknown sizes are excluded.
-  </p>
   <p class="px-4 py-3 text-sm">Enabled sources still check for new videos when downloads are off.</p>
   <section :if={@total_pages > 1} class="flex justify-center my-5">
     <.live_pagination_controls page_number={@page} total_pages={@total_pages} />
