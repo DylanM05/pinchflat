@@ -5,6 +5,9 @@ defmodule PinchflatWeb.Api.Access do
   @scopes ~w(status:read)
   @window 60_000
 
+  # Endpoint tests own their fixtures, regardless of the host environment.
+  def start_link(:test), do: :ignore
+
   def start_link(_) do
     case configure(System.get_env("API_TOKEN_DIGESTS"), System.get_env("API_PROXY_IP")) do
       nil -> :ignore
@@ -49,18 +52,23 @@ defmodule PinchflatWeb.Api.Access do
 
   @impl true
   def init(config) do
-    :ets.new(__MODULE__, [:named_table, :public, read_concurrency: true])
-    :ets.insert(__MODULE__, {:config, config})
-    Process.send_after(self(), :reset, @window)
+    :ets.new(__MODULE__, [:named_table, :protected, read_concurrency: true])
+    reset(config)
     {:ok, config}
   end
 
   @impl true
   def handle_info(:reset, config) do
-    :ets.delete(__MODULE__, :global)
-    for {digest, _} <- config.tokens, do: :ets.delete(__MODULE__, digest)
-    Process.send_after(self(), :reset, @window)
+    reset(config)
     {:noreply, config}
+  end
+
+  # Swap the entire window at once. Untrusted input never allocates a bucket.
+  defp reset(config) do
+    tokens = for {digest, scopes} <- config.tokens, do: {digest, scopes, :atomics.new(1, [])}
+    window = %{tokens: tokens, proxy: config.proxy, rejected: :atomics.new(1, [])}
+    :ets.insert(__MODULE__, {:config, window})
+    Process.send_after(self(), :reset, @window)
   end
 
   def config do
@@ -69,10 +77,5 @@ defmodule PinchflatWeb.Api.Access do
     ArgumentError -> nil
   end
 
-  # Only the global bucket and already authenticated digests can allocate keys.
-  def allow?(key, limit) do
-    :ets.update_counter(__MODULE__, key, {2, 1}, {key, 0}) <= limit
-  rescue
-    ArgumentError -> false
-  end
+  def allow?(counter, limit), do: :atomics.add_get(counter, 1, 1) <= limit
 end

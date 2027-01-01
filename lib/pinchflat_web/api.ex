@@ -31,22 +31,20 @@ defmodule PinchflatWeb.Api do
   end
 
   defp authorize(conn, auth, config) do
-    with true <- Access.allow?(:global, 600),
-         :ok <- transport(conn, config.proxy),
-         {:ok, digest, scopes} <- authenticate(auth, config.tokens),
-         true <- Access.allow?(digest, 60) do
-      dispatch(conn, scopes)
+    with :ok <- transport(conn, config.proxy),
+         {:ok, scopes, counter} <- authenticate(auth, config.tokens) do
+      if Access.allow?(counter, 60), do: dispatch(conn, scopes), else: throttled(conn)
     else
-      false ->
-        error(put_resp_header(conn, "retry-after", "60"), 429, "rate_limited")
-
-      :insecure ->
-        error(conn, 403, "https_required")
-
-      :unauthorized ->
-        error(put_resp_header(conn, "www-authenticate", ~s(Bearer realm="pinchflat")), 401, "unauthorized")
+      reason ->
+        cond do
+          not Access.allow?(config.rejected, 600) -> throttled(conn)
+          reason == :insecure -> error(conn, 403, "https_required")
+          true -> error(put_resp_header(conn, "www-authenticate", ~s(Bearer realm="pinchflat")), 401, "unauthorized")
+        end
     end
   end
+
+  defp throttled(conn), do: error(put_resp_header(conn, "retry-after", "60"), 429, "rate_limited")
 
   defp transport(conn, proxy) do
     # HTTP/2 can supply the scheme as request metadata even on cleartext sockets.
@@ -59,8 +57,8 @@ defmodule PinchflatWeb.Api do
   defp authenticate(["Bearer " <> token], tokens) when byte_size(token) == 64 do
     with {:ok, _} <- Base.decode16(token, case: :lower),
          digest = :crypto.hash(:sha256, token),
-         [scopes] <- matching_scopes(tokens, digest) do
-      {:ok, digest, scopes}
+         [{scopes, counter}] <- matching_scopes(tokens, digest) do
+      {:ok, scopes, counter}
     else
       _ -> :unauthorized
     end
@@ -69,7 +67,7 @@ defmodule PinchflatWeb.Api do
   defp authenticate(_, _), do: :unauthorized
 
   defp matching_scopes(tokens, digest) do
-    for {stored, scopes} <- tokens, Plug.Crypto.secure_compare(stored, digest), do: scopes
+    for {stored, scopes, counter} <- tokens, Plug.Crypto.secure_compare(stored, digest), do: {scopes, counter}
   end
 
   defp dispatch(%{method: "GET", request_path: "/api/v1/status"} = conn, scopes) do

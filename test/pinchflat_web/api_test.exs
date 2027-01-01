@@ -1,5 +1,6 @@
 defmodule PinchflatWeb.ApiTest do
   use ExUnit.Case
+  require Logger
   import ExUnit.CaptureLog
   import Plug.Conn
   import Plug.Test
@@ -16,6 +17,10 @@ defmodule PinchflatWeb.ApiTest do
 
   defp enable do
     config = Access.configure(entry(@token) <> "," <> entry(@second), "172.30.0.2")
+    start_access(config)
+  end
+
+  defp start_access(config) do
     start_supervised!(%{id: Access, start: {GenServer, :start_link, [Access, config, []]}})
   end
 
@@ -39,6 +44,7 @@ defmodule PinchflatWeb.ApiTest do
     assert get_resp_header(response, "cache-control") == ["no-store"]
     assert get_resp_header(response, "location") == []
     assert get_req_header(response, "authorization") == []
+    assert get_resp_header(response, "retry-after") == if(status == 429, do: ["60"], else: [])
     assert response.halted
     Jason.decode!(response.resp_body)
   end
@@ -56,7 +62,7 @@ defmodule PinchflatWeb.ApiTest do
           valid <> "+admin",
           valid <> "+status:read",
           valid <> "," <> valid,
-          Enum.join(List.duplicate(valid, 33), ",")
+          String.duplicate("a", 8193)
         ] do
       error = assert_raise ArgumentError, fn -> Access.configure(bad, "172.30.0.2") end
       refute Exception.message(error) =~ @token
@@ -64,6 +70,15 @@ defmodule PinchflatWeb.ApiTest do
 
     for bad <- [nil, "", "172.30.0.0/24", "localhost", "127.1", "172.30.0.2,127.0.0.1"] do
       assert_raise ArgumentError, fn -> Access.configure(valid, bad) end
+    end
+  end
+
+  test "accepts up to 32 distinct credentials" do
+    entries = Enum.map_join(1..32, ",", fn n -> entry(Base.encode16(<<n::256>>, case: :lower)) end)
+    assert length(Access.configure(entries, "172.30.0.2").tokens) == 32
+
+    assert_raise ArgumentError, fn ->
+      Access.configure(entries <> "," <> entry(@token), "172.30.0.2")
     end
   end
 
@@ -86,7 +101,12 @@ defmodule PinchflatWeb.ApiTest do
     check(request(@path <> "?token=secret"), 400)
     check(%{request() | method: "HEAD"}, 404)
     check(%{request() | method: "POST"}, 404)
-    :ets.insert(Access, {:config, %{proxy: @peer, tokens: [{:crypto.hash(:sha256, @token), []}]}})
+    assert_raise ArgumentError, fn -> :ets.insert(Access, {:config, nil}) end
+    check(request(), 200)
+  end
+
+  test "a valid token still needs the status scope" do
+    start_access(%{proxy: @peer, tokens: [{:crypto.hash(:sha256, @token), []}]})
     check(request(), 403)
   end
 
@@ -120,8 +140,13 @@ defmodule PinchflatWeb.ApiTest do
   test "rejects malformed bodies before parsing and keeps secrets out of request logs" do
     enable()
 
+    level = Logger.level()
+    on_exit(fn -> Logger.configure(level: level) end)
+    Logger.configure(level: :debug)
+
     logs =
       capture_log([level: :debug], fn ->
+        Logger.debug("API capture active")
         check(request(), 200)
         check(request(@path, @token <> "x"), 401)
 
@@ -131,6 +156,7 @@ defmodule PinchflatWeb.ApiTest do
         |> check(401)
       end)
 
+    assert logs =~ "API capture active"
     refute logs =~ @token
   end
 
@@ -145,16 +171,24 @@ defmodule PinchflatWeb.ApiTest do
     assert statuses == %{{:ok, 200} => 60, {:ok, 429} => 40}
   end
 
-  test "limits authenticated clients separately and bounds unauthenticated traffic" do
+  test "an exhausted token cannot spend the rejection allowance or another token's quota" do
+    enable()
+    for _ <- 1..60, do: check(request(), 200)
+    for _ <- 1..601, do: check(request(), 429)
+    check(request(@path, "bad"), 401)
+    check(request(@path, @second), 200)
+  end
+
+  test "rejected requests leave client quotas intact and all counters reset together" do
     pid = enable()
+    for _ <- 1..600, do: check(request(@path, "bad"), 401)
+    check(request(@path, "bad"), 429)
     for _ <- 1..60, do: check(request(), 200)
     check(request(), 429)
-    check(request(@path, @second), 200)
-    for _ <- 1..538, do: check(request(@path, "bad"), 401)
-    check(request(@path, "bad"), 429)
-    assert :ets.info(Access, :size) == 4
+    assert :ets.info(Access, :size) == 1
     send(pid, :reset)
     :sys.get_state(pid)
     check(request(), 200)
+    check(request(@path, "bad"), 401)
   end
 end
