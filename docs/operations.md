@@ -18,7 +18,9 @@ If you serve the app under a prefix such as `/pinchflat`, set `BASE_ROUTE_PATH` 
 
 ## REST API
 
-The API is off by default. See [API setup](api.md) for scoped tokens, an HTTPS proxy example and the status endpoint.
+The REST API is off by default. Follow the [API setup guide](api.md) to check `GET /api/v1/status` through a dedicated HTTPS proxy. The browser login above and the YouTube key for Fast Indexing are separate.
+
+Set both API variables together. Setting just one or leaving either value blank stops startup. To turn the API off, remove both entries and recreate the container.
 
 ## Environment variables
 
@@ -30,6 +32,9 @@ You dont need to set any of these to get started. The paths are inside the conta
 | `TZ_DATA_PATH`              | `/config/extras/elixir_tz_data` | Writable directory for time zone data.                                                                |
 | `UMASK`                     | `022`                           | File creation mask.                                                                                   |
 | `LOG_LEVEL`                 | `info`                          | Set `LOG_LEVEL=debug` to see commands and their output when troubleshooting.                          |
+| `API_TOKEN_DIGESTS`         | Unset                           | Comma-separated [token digests and scopes](api.md#create-a-token). Up to 32 clients.                  |
+| `API_PROXY_IP`              | Unset                           | Exact IP address of the [HTTPS proxy](api.md#run-behind-https) as seen by Pinchflat+.                 |
+| `MIN_FREE_SPACE_GB`         | Unset                           | [Pause downloads](#pause-downloads-when-space-runs-low) at or below this many free GiB.               |
 | `YT_DLP_WORKER_CONCURRENCY` | `2`                             | Default workers per yt-dlp queue when the separate worker limits below aren't set.                    |
 | `YT_DLP_DOWNLOAD_WORKERS`   | Unset                           | Limit for concurrent download yt-dlp commands, from 1 to 64.                                          |
 | `YT_DLP_BACKGROUND_WORKERS` | Unset                           | Shared limit for scans, metadata, updates, and login checks, from 1 to 64.                            |
