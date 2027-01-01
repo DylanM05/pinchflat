@@ -2,6 +2,8 @@
 
 The API is off by default. So far you can use `GET /api/v1/status` to check that Pinchflat+ is responding and your token works. It returns `{"status":"ok","api_version":1}`. Your browser login and podcast links don't grant API access.
 
+This is the only REST endpoint available. It doesn't report download progress or disk space. For a local container health check, use `/healthcheck` instead.
+
 ## Create a token
 
 Use a different token for each client. Run this in Bash on a trusted machine with OpenSSL.
@@ -70,7 +72,9 @@ api.example.com {
 }
 ```
 
-Both API variables are required to enable access. Keep this network private to the two containers. Pinchflat+ checks the socket peer against `API_PROXY_IP` and requires a single `X-Forwarded-Proto: https` header. Don't trust a shared Docker gateway or publish the backend port. A host proxy can share that gateway address with other processes. For a prefix like `/pinchflat`, match the full original URI `/pinchflat/api/v1/status` and add `uri strip_prefix /pinchflat` inside the matched block before forwarding. Keep any UI routes behind their own authentication.
+Both API variables are required to enable access. Use the proxy's IP on the dedicated network, not the client's IP or a subnet. With `ENABLE_IPV6` set, an IPv4 proxy address also matches its IPv4-mapped IPv6 form.
+
+Keep this network private to the two containers. Pinchflat+ checks the socket peer against `API_PROXY_IP` and requires a single `X-Forwarded-Proto: https` header. Don't trust a shared Docker gateway or publish the backend port. A host proxy can share that gateway address with other processes. For a prefix like `/pinchflat`, match the full original URI `/pinchflat/api/v1/status` and add `uri strip_prefix /pinchflat` inside the matched block before forwarding. Keep any UI routes behind their own authentication.
 
 ## Check access
 
@@ -81,12 +85,25 @@ printf 'Authorization: Bearer %s\n' "$token" | curl --fail-with-body --header @-
 unset token
 ```
 
-A missing or invalid token returns 401. Untrusted transport or missing permission returns 403. A disabled API returns 404. Query parameters aren't supported.
+### Troubleshooting
+
+| Response | What to check                                                                                                                                         |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200`    | Expect `{"status":"ok","api_version":1}`.                                                                                                             |
+| `400`    | Remove query parameters. Send the token in the Authorization header.                                                                                  |
+| `401`    | A missing or invalid token returns `WWW-Authenticate: Bearer realm="pinchflat"`. Send the original token, not its digest.                             |
+| `403`    | Check the proxy IP, the HTTPS header and the token's `status:read` permission.                                                                        |
+| `404`    | Check that the API is enabled and the method and path match exactly. The Caddy example also rejects query strings with 404 before they reach the app. |
+| `429`    | Wait for the number of seconds in `Retry-After` before trying again.                                                                                  |
 
 Each token gets 60 requests per minute per instance. Failed authentication and transport checks share a separate allowance of 600 per minute. Once you hit either limit, further requests in that group return 429. Wait 60 seconds before retrying.
 
 Pinchflat+ still checks credentials on every trusted request. Keep access private or limit connections and request rates upstream. The Caddy example only filters routes. API requests skip the usual Phoenix request logs, so keep any proxy logs free of credentials and query strings.
 
+## Rotate or revoke a token
+
 To rotate a token, add the new digest, recreate the container, switch the client, then remove the old digest and recreate again. To disable the API, remove both API variables from Compose and recreate the container.
+
+## Test the release
 
 To test the setup locally, run `bash tooling/api_smoke.sh` from the repo root on Linux with Docker, OpenSSL, Python 3 and curl installed. It builds the release and uses disposable containers and tokens.
