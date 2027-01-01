@@ -9,7 +9,7 @@ This is the only REST endpoint available. It doesn't report download progress or
 Open **Config > Settings > API access** through your private HTTPS proxy. If you only see setup instructions, check the proxy IP and [browser login](operations.md#remote-access). Both login fields are required. A bearer token can't manage keys.
 
 1. Click **Manage API keys**. Give each app a name and keep **Read status** selected. That's the only permission available today.
-2. Click **Generate key**. Copy the key into the app's secret store before leaving the page. To use the [test request](#check-access), read the key into Bash with `read -rs token` and paste it at the prompt.
+2. Click **Generate key**. Copy the key into the app's secret store before leaving the page. You'll only see it once. Keep it handy for the [test request](#check-access).
 3. Click **Enable all keys** when you're ready. This includes any keys configured in Docker. If you see **Docker keys only**, managed keys won't work yet.
 
 **Disable API** blocks both kinds of keys without deleting them. **Regenerate** immediately replaces one key. **Revoke** removes it. If you lose the response, check the version beside its name and regenerate again. Manage Docker keys in Compose.
@@ -117,7 +117,9 @@ Keep this network private to the two containers. Pinchflat+ checks the socket pe
 
 ## Check access
 
-For Docker keys, run `docker compose up -d` with the digest variable set. For Settings keys, click **Enable all keys** and run `read -rs token` to paste your key. In the same shell, run
+For Docker keys, run `docker compose up -d` with the digest variable set. For Settings keys, click **Enable all keys**, then run `read -rsp 'API key: ' token; echo` in Bash. Paste the key and press Enter. The key won't appear as you type.
+
+In the same shell, run
 
 ```bash
 printf 'Authorization: Bearer %s\n' "$token" | curl --fail-with-body --header @- https://api.example.com/api/v1/status

@@ -80,7 +80,6 @@ start -e API_PROXY_IP="$ip" -e API_BASE_URL="$prefix/api/v1" \
   -e BASIC_AUTH_USERNAME=reader -e BASIC_AUTH_PASSWORD="$password"
 check 404 "$root/settings/api-access" "$old"
 check 401 "$admin" "$old"
-check 404 "${admin%/settings/api-access}$path" "$old"
 check 404 "$root$path" "$old"
 manage() {
   curl -4fsS --noproxy localhost --max-time 10 --cacert "$tmp/cert.pem" \
@@ -96,7 +95,11 @@ test "${#key}" = 64
 check 404 "$root$path" "$key"
 manage -H "x-csrf-token: $csrf" -d 'action=enable' >/dev/null
 check 200 "$prefix$path" "$key"
-check 404 "${admin%/settings/api-access}/API/v1/status" "$key"
+# Caddy returns an empty 404. A JSON 404 means the request reached Pinchflat.
+for blocked in "$path" /API/v1/status; do
+  check 404 "${admin%/settings/api-access}$blocked" "$key"
+  test ! -s "$tmp/body"
+done
 manage -H "x-csrf-token: $csrf" -d 'action=disable' >/dev/null
 check 404 "$root$path" "$key"
 docker rm -fv "$app"
