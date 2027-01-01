@@ -87,5 +87,5 @@ defmodule PinchflatWeb.Api do
   defp dispatch(conn, _), do: error(conn, 404, "not_found")
 
   defp error(conn, status, reason), do: json(conn, status, %{error: reason})
-  defp json(conn, status, body), do: conn |> send_resp(status, Jason.encode!(body)) |> halt()
+  defp json(conn, status, body), do: conn |> put_status(status) |> Phoenix.Controller.json(body) |> halt()
 end

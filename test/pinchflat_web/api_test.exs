@@ -42,6 +42,8 @@ defmodule PinchflatWeb.ApiTest do
     challenge = if status == 401, do: [~s(Bearer realm="pinchflat")], else: []
     assert get_resp_header(response, "www-authenticate") == challenge
     assert get_resp_header(response, "cache-control") == ["no-store"]
+    assert get_resp_header(response, "content-type") == ["application/json; charset=utf-8"]
+    assert get_resp_header(response, "x-content-type-options") == ["nosniff"]
     assert get_resp_header(response, "location") == []
     assert get_req_header(response, "authorization") == []
     assert get_resp_header(response, "retry-after") == if(status == 429, do: ["60"], else: [])
