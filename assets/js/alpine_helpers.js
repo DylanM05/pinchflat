@@ -1,7 +1,12 @@
 window.copyTextToClipboard = async (text) => {
   // Navigator clipboard api needs a secure context (https)
   if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text)
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      return false
+    }
   } else {
     const textArea = document.createElement('textarea')
     textArea.value = text
@@ -13,9 +18,9 @@ window.copyTextToClipboard = async (text) => {
     textArea.select()
 
     try {
-      document.execCommand('copy')
-    } catch (error) {
-      console.error(error)
+      return document.execCommand('copy')
+    } catch {
+      return false
     } finally {
       textArea.remove()
     }
@@ -23,7 +28,7 @@ window.copyTextToClipboard = async (text) => {
 }
 
 window.copyWithCallbacks = async (text, onCopy, onAfterDelay, delay = 4000) => {
-  await window.copyTextToClipboard(text)
+  if (!(await window.copyTextToClipboard(text))) return
   onCopy()
   setTimeout(onAfterDelay, delay)
 }

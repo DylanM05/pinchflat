@@ -8,13 +8,19 @@ defmodule PinchflatWeb.Api.Admin do
   @impl true
   def init(opts), do: opts
 
-  def available?(conn) do
-    Enum.all?([:basic_auth_username, :basic_auth_password], fn key ->
-      value = Application.get_env(:pinchflat, key)
-      is_binary(value) and String.trim(value) != ""
-    end) and Api.transport(conn, Access.status().proxy) == :ok
+  def available?(conn), do: credentials(conn) != nil
+
+  defp credentials(conn) do
+    username = Application.get_env(:pinchflat, :basic_auth_username)
+    password = Application.get_env(:pinchflat, :basic_auth_password)
+
+    if is_binary(username) and String.trim(username) != "" and
+         is_binary(password) and String.trim(password) != "" and
+         Api.transport(conn, Access.status().proxy) == :ok do
+      [username: username, password: password, realm: "Pinchflat"]
+    end
   catch
-    :exit, _ -> false
+    :exit, _ -> nil
   end
 
   @impl true
@@ -27,10 +33,12 @@ defmodule PinchflatWeb.Api.Admin do
       |> put_resp_header("cache-control", "no-store")
       |> put_resp_header("referrer-policy", "no-referrer")
 
-    if available?(conn) do
-      PinchflatWeb.Plugs.basic_auth(conn, [])
-    else
-      conn |> send_resp(403, "API key management requires a trusted HTTPS proxy and browser login.") |> halt()
+    case credentials(conn) do
+      nil ->
+        conn |> send_resp(403, "API key management requires a trusted HTTPS proxy and browser login.") |> halt()
+
+      opts ->
+        Plug.BasicAuth.basic_auth(conn, opts)
     end
   end
 end

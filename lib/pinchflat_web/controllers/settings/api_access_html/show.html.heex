@@ -51,7 +51,7 @@
           <button
             name="action"
             value="disable"
-            data-confirm="Disable access for all API keys/"
+            data-confirm="Disable access for all API keys?"
             class="rounded-lg border border-strokedark px-4 py-2 font-semibold text-white"
           >
             Disable API
@@ -121,14 +121,14 @@
             entry={entry}
             action="rotate"
             label="Regenerate"
-            confirm="Replace this key/ The current key will stop working."
+            confirm="Replace this key? The current key will stop working."
             color="text-white"
           />
           <.key_action
             entry={entry}
             action="revoke"
             label="Revoke"
-            confirm="Permanently revoke this key/"
+            confirm="Permanently revoke this key?"
             color="text-red-400"
           />
         </div>

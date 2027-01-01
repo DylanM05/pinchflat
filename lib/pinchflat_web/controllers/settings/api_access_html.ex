@@ -4,7 +4,7 @@ defmodule PinchflatWeb.Settings.ApiAccessHTML do
 
   defp copy_field(assigns) do
     ~H"""
-    <div x-data="{ copied: false }" class="mt-3 flex items-center gap-2">
+    <div x-data="{ copied: null }" class="mt-3 flex items-center gap-2">
       <input
         readonly
         autocomplete="off"
@@ -16,11 +16,13 @@ defmodule PinchflatWeb.Settings.ApiAccessHTML do
       <button
         type="button"
         class="rounded-lg border border-strokedark px-4 py-2 font-semibold text-white hover:border-primary"
-        @click="copyWithCallbacks($refs.value.value, () => copied = true, () => copied = false)"
+        @click="copied = await copyTextToClipboard($refs.value.value); if (!copied) $refs.value.select()"
+        aria-live="polite"
         x-text="copied ? 'Copied' : 'Copy'"
       >
         Copy
       </button>
+      <span x-cloak x-show="copied === false" role="alert">Copy failed. Copy the selected text manually.</span>
     </div>
     """
   end

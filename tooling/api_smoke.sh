@@ -96,6 +96,7 @@ test "${#key}" = 64
 check 404 "$root$path" "$key"
 manage -H "x-csrf-token: $csrf" -d 'action=enable' >/dev/null
 check 200 "$prefix$path" "$key"
+check 404 "${admin%/settings/api-access}/API/v1/status" "$key"
 manage -H "x-csrf-token: $csrf" -d 'action=disable' >/dev/null
 check 404 "$root$path" "$key"
 docker rm -fv "$app"

@@ -28,7 +28,7 @@ defmodule PinchflatWeb.Router do
   scope "/settings/api-access", PinchflatWeb.Settings do
     pipe_through :key_admin
     get "/", ApiAccessController, :show
-    post "/", ApiAccessController, :update
+    post "/", ApiAccessController, :update, log: false
   end
 
   pipeline :api do

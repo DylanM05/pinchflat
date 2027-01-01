@@ -6,7 +6,9 @@ defmodule PinchflatWeb.ApiAccessControllerTest do
   @create %{"action" => "create", "name" => "Dashboard", "scope" => "status:read"}
   @proxy {172, 30, 0, 2}
 
-  setup do
+  require Logger
+
+  setup context do
     for {key, value} <- [
           basic_auth_username: "admin",
           basic_auth_password: "secret",
@@ -17,7 +19,8 @@ defmodule PinchflatWeb.ApiAccessControllerTest do
       Application.put_env(:pinchflat, key, value)
     end
 
-    start_supervised!({Access, %{"API_PROXY_IP" => "172.30.0.2"}})
+    env = Map.get(context, :api_env, %{})
+    start_supervised!({Access, Map.put(env, "API_PROXY_IP", "172.30.0.2")})
     :ok
   end
 
@@ -65,39 +68,77 @@ defmodule PinchflatWeb.ApiAccessControllerTest do
     assert %{enabled: false, keys: []} = Access.status()
   end
 
+  @docker %{"API_TOKEN_DIGESTS" => String.duplicate("a", 64) <> "=status:read"}
+  @tag api_env: @docker
+  test "Docker-only access can be disabled or extended to managed keys" do
+    html = html_response(get(admin(), @path), 200)
+    assert html =~ "Docker keys only"
+    assert html =~ "Disable API"
+    assert html =~ "Enable all keys"
+  end
+
+  @tag api_env: Map.put(@docker, "API_FORCE_DISABLE", "true")
+  test "forced off hides controls and rejects enable even with Docker keys" do
+    html = html_response(get(admin(), @path), 200)
+    assert html =~ "API_FORCE_DISABLE is set"
+    refute html =~ "Enable all keys"
+    refute html =~ "Disable API"
+    conn = post(admin(), @path, action: "enable")
+    assert redirected_to(conn) == @path
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "API_FORCE_DISABLE"
+    refute Access.status().enabled
+  end
+
+  defp reveal(params) do
+    form = admin() |> put_private(:plug_skip_csrf_protection, false) |> get(@path)
+    [csrf | _] = Floki.attribute(Floki.parse_document!(form.resp_body), "input[name='_csrf_token']", "value")
+
+    {conn, logs} =
+      ExUnit.CaptureLog.with_log([level: :debug], fn ->
+        Logger.debug("Capture active")
+
+        admin()
+        |> Plug.Test.recycle_cookies(form)
+        |> put_private(:plug_skip_csrf_protection, false)
+        |> post(@path, Map.put(params, "_csrf_token", csrf))
+      end)
+
+    [token] =
+      Floki.attribute(Floki.parse_document!(html_response(conn, 200)), "input[aria-label='New API key']", "value")
+
+    assert token =~ ~r/^[a-f0-9]{64}$/
+    assert logs =~ "Capture active"
+    refute logs =~ csrf
+    refute logs =~ token
+    refute inspect(get_session(conn)) =~ token
+    refute inspect(conn.resp_headers) =~ token
+    refute html_response(get(admin(), @path), 200) =~ token
+    {conn, token}
+  end
+
   test "reveals a token once, toggles access, rotates and revokes" do
     html = get(admin(), @path) |> html_response(200)
     assert html =~ "https://api.test/prefix/api/v1"
     assert html =~ "Generate key"
-    form = admin() |> put_private(:plug_skip_csrf_protection, false) |> get(@path)
-    [csrf | _] = Floki.attribute(Floki.parse_document!(form.resp_body), "input[name='_csrf_token']", "value")
-
-    created =
-      admin()
-      |> Plug.Test.recycle_cookies(form)
-      |> put_private(:plug_skip_csrf_protection, false)
-      |> post(@path, Map.put(@create, "_csrf_token", csrf))
+    level = Logger.level()
+    on_exit(fn -> Logger.configure(level: level) end)
+    Logger.configure(level: :debug)
+    {created, token} = reveal(@create)
 
     assert get_resp_header(created, "cache-control") == ["no-store"]
     assert get_resp_header(created, "x-frame-options") == ["DENY"]
     assert get_resp_header(created, "content-security-policy") |> hd() =~ "frame-ancestors 'none'"
 
-    [token] =
-      Floki.attribute(Floki.parse_document!(html_response(created, 200)), "input[aria-label='New API key']", "value")
-
-    assert token =~ ~r/^[a-f0-9]{64}$/
-    refute inspect(get_session(created)) =~ token
-    refute inspect(created.resp_headers) =~ token
     assert %{enabled: false, keys: [%{id: id}]} = Access.status()
     assert redirected_to(post(admin(), @path, action: "enable")) == @path
     assert Access.status().enabled
     html = html_response(get(admin(), @path), 200)
     assert html =~ "Dashboard"
     refute html =~ token
-    rotate = %{action: "rotate", key_id: id, generation: "1"}
-    rotated = post(admin(), @path, rotate) |> html_response(200)
-    assert rotated =~ "Save your new API key"
-    refute rotated =~ token
+    rotate = %{"action" => "rotate", "key_id" => id, "generation" => "1"}
+    {rotated, replacement} = reveal(rotate)
+    assert replacement != token
+    refute rotated.resp_body =~ token
     assert redirected_to(post(admin(), @path, rotate)) == @path
     assert redirected_to(post(admin(), @path, action: "disable")) == @path
     refute Access.status().enabled

@@ -33,7 +33,7 @@ admin.example.com {
 }
 ```
 
-Under the Pinchflat+ service's `environment` section, keep `API_PROXY_IP` and add the following. For a new installation using only managed keys, omit the `API_TOKEN_DIGESTS` line from the example below. Keep it if you already use Docker tokens.
+Under the Pinchflat+ service's `environment` section, keep `API_PROXY_IP` and add the following. For a new installation using only managed keys, omit the `API_TOKEN_DIGESTS` line from the [Compose example](#run-behind-https). Keep it if you already use Docker tokens.
 
 ```yaml
 BASIC_AUTH_USERNAME: ${BASIC_AUTH_USERNAME:?Set a username}
@@ -117,7 +117,7 @@ Keep this network private to the two containers. Pinchflat+ checks the socket pe
 
 ## Check access
 
-Run `docker compose up -d` with the digest variable set. From the shell where you created the token, run
+For Docker keys, run `docker compose up -d` with the digest variable set. For Settings keys, click **Enable all keys** and run `read -rs token` to paste your key. In the same shell, run
 
 ```bash
 printf 'Authorization: Bearer %s\n' "$token" | curl --fail-with-body --header @- https://api.example.com/api/v1/status
