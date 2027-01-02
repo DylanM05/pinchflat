@@ -12,6 +12,14 @@ defmodule PinchflatWeb.Settings.SettingHTML do
 
   def setting_form(assigns)
 
+  def library_permission(assigns) do
+    ~H"""
+    <label class="mr-3 inline-flex items-center gap-2 text-sm">
+      <input type="checkbox" name="read_library" value="true" /> Allow the new key to read sources and profiles
+    </label>
+    """
+  end
+
   attr :label, :string, required: true
   attr :value, :string, required: true
 

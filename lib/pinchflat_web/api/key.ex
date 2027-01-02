@@ -6,6 +6,7 @@ defmodule PinchflatWeb.Api.Key do
   alias Pinchflat.Repo
 
   schema "api_access" do
+    field :read_library, :boolean, default: false
     field :mode, :string
     field :key_digest, :binary, redact: true
     field :generation, :integer, default: 0
@@ -26,10 +27,10 @@ defmodule PinchflatWeb.Api.Key do
           "off"
       end
 
-    %{mode: mode, key_digest: row.key_digest, generation: row.generation}
+    %{mode: mode, key_digest: row.key_digest, generation: row.generation, read_library: row.read_library}
   end
 
-  def apply_change({:generate, digest, 0}, state) do
+  def apply_change({:generate, digest, 0, read_library}, state) do
     cond do
       not is_nil(state.key_digest) ->
         {:error, :already_exists}
@@ -39,21 +40,23 @@ defmodule PinchflatWeb.Api.Key do
 
       true ->
         from(a in __MODULE__, where: a.id == 1 and a.generation == 0 and is_nil(a.key_digest))
-        |> Repo.update_all([set: [key_digest: digest, generation: 1, mode: "on"]], log: false)
+        |> Repo.update_all([set: [read_library: read_library, key_digest: digest, generation: 1, mode: "on"]],
+          log: false
+        )
         |> result(:generated)
     end
   end
 
-  def apply_change({:generate, _, _}, _), do: {:error, :stale}
+  def apply_change({:generate, _, _, _}, _), do: {:error, :stale}
 
-  def apply_change({:regenerate, digest, expected_gen}, _)
+  def apply_change({:regenerate, digest, expected_gen, read_library}, _)
       when is_integer(expected_gen) and expected_gen in 1..2_147_483_647 do
     from(a in __MODULE__, where: a.id == 1 and a.generation == ^expected_gen and not is_nil(a.key_digest))
-    |> Repo.update_all([set: [key_digest: digest], inc: [generation: 1]], log: false)
+    |> Repo.update_all([set: [read_library: read_library, key_digest: digest], inc: [generation: 1]], log: false)
     |> result(:regenerated)
   end
 
-  def apply_change({:regenerate, _, _}, _), do: {:error, :stale}
+  def apply_change({:regenerate, _, _, _}, _), do: {:error, :stale}
 
   def apply_change({:mode, "on"}, %{key_digest: nil}), do: {:error, :no_key}
   def apply_change({:mode, "on"}, _), do: {:ok, save_mode!("on")}

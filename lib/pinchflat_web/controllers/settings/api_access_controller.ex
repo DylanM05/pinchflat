@@ -34,11 +34,13 @@ defmodule PinchflatWeb.Settings.ApiAccessController do
   defp change(%{"action" => "enable"}), do: Access.set_enabled(true)
   defp change(%{"action" => "disable"}), do: Access.set_enabled(false)
 
-  defp change(%{"action" => action, "generation" => value})
+  defp change(%{"action" => action, "generation" => value} = params)
        when action in ["generate", "regenerate"] and is_binary(value) and byte_size(value) <= 10 do
+    read_library = params["read_library"] == "true"
+
     case {action, Integer.parse(value)} do
-      {"generate", {generation, ""}} -> Access.generate(generation)
-      {"regenerate", {generation, ""}} -> Access.regenerate(generation)
+      {"generate", {generation, ""}} -> Access.generate(generation, read_library)
+      {"regenerate", {generation, ""}} -> Access.regenerate(generation, read_library)
       _ -> {:error, :invalid}
     end
   end

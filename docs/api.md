@@ -1,8 +1,8 @@
 # REST API
 
-The API is off by default. So far you can use `GET /api/v1/status` to check that Pinchflat+ is responding and your key works. It returns `{"status":"ok","api_version":1}`. Your browser login and podcast links don't grant API access.
+The API is off by default. Use `GET /api/v1/status` to check that Pinchflat+ is responding and your key works. It returns `{"status":"ok","api_version":1}`. Your browser login and podcast links don't grant API access.
 
-This is the only REST endpoint available. It doesn't report download progress or disk space. For a container health check, use `/healthcheck` instead.
+Existing keys keep their status access when you upgrade. You can also issue a key that reads sources and profiles. For a container health check, use `/healthcheck` instead.
 
 ## Upgrading from multiple keys
 
@@ -14,10 +14,10 @@ Rolling back the migration leaves access off and recreates an empty key list. To
 
 Open **Config > Settings** and scroll to **API Access**. There's one API key per instance, and you don't need any extra environment variables for localhost, LAN, Tailscale, Docker networks, or reverse proxies.
 
-1. Click **Generate API key**. This creates the key and turns API access on.
+1. Leave the checkbox unchecked for status only. To read library details, select **Allow the new key to read sources and profiles**. Click **Generate API key**. This creates the key and turns API access on.
 2. Copy the key into your client's secret store before leaving the page. Pinchflat+ only stores its SHA-256 digest in SQLite, so you'll only see the plaintext key once.
 3. Use **Disable API** or **Enable API** to pause or resume access without replacing the key.
-4. Use **Regenerate key** to replace the key immediately. Any app using the old key stops working. If you regenerate while the API is off, it stays off until you enable it.
+4. To change permissions, choose access for the new key and click **Regenerate key**. Leaving the box unchecked creates a status-only key. Disabling and enabling access keeps the current permissions. Any app using the old key stops working. If you regenerate while the API is off, it stays off until you enable it.
 
 Anyone who can open Settings can replace the key. Set `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` to protect the UI. Plain HTTP sends keys and passwords unencrypted. Use HTTPS outside trusted networks and keep credentials out of proxy logs.
 
@@ -41,14 +41,42 @@ unset key
 
 API requests run before Phoenix logging, body parsing, and session handling. Both credential headers are stripped immediately so the key stays out of logs, sessions, and query parsers.
 
+## Sources and profiles
+
+Use the same header as the status request. Only keys issued with source and profile access can use these routes. All three are read-only.
+
+| Request                  | Response                                                                                                                                                                         |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/sources`    | A page of sources with `id`, `name` (custom name), `type` (channel or playlist), `profile_id` and `download_media`.                                                              |
+| `GET /api/v1/sources/42` | One source with the fields above plus `index_frequency_minutes`, `last_indexed_at`, `min_duration_seconds`, `max_duration_seconds` and `stats`. Replace `42` with the source ID. |
+| `GET /api/v1/profiles`   | A page of media profiles with `id` and `name`. Match the ID to a source's `profile_id`.                                                                                          |
+
+Unset values return `null`. The last scan time is in UTC. `stats.indexed` counts all media records for that source. `stats.downloaded` counts those with a recorded media path, without checking files on disk. Results skip sources and profiles pending deletion, including sources whose profile is pending deletion.
+
+Lists return up to 50 items by default, ordered by increasing ID. For example, `GET /api/v1/sources?limit=1` might return
+
+```json
+{
+  "items": [
+    { "id": 42, "name": "Workshop", "type": "channel", "profile_id": 3, "download_media": true }
+  ],
+  "next_cursor": 42
+}
+```
+
+Request `/api/v1/sources?limit=1&cursor=42` for the next page. The cursor is the last ID returned when more items exist. Stop when `next_cursor` is `null`. Each page reflects the current library.
+
+Use plain positive decimal IDs and cursors up to 9223372036854775807, without leading zeros. The limit is 1 to 100. Only lists accept query parameters. Keep the query within 64 bytes and avoid repeated or encoded parameters.
+
 ## Response codes and rate limits
 
 | Response | Meaning                                                                                                        |
 | -------- | -------------------------------------------------------------------------------------------------------------- |
-| `200`    | Success. Returns `{"status":"ok","api_version":1}`.                                                            |
-| `400`    | Query parameters were sent with a valid key. Remove them and retry.                                            |
+| `200`    | Success. See the response for each route above.                                                                |
+| `400`    | Invalid source ID or query parameters.                                                                         |
 | `401`    | Missing, invalid, duplicate, or conflicting credentials. Returns `WWW-Authenticate: Bearer realm="pinchflat"`. |
-| `404`    | API access is off, or the method or path doesn't match `GET /api/v1/status` exactly.                           |
+| `403`    | This key only has status access.                                                                               |
+| `404`    | API access is off, the route is unknown, or the source is missing.                                             |
 | `429`    | Rate limit reached. Wait for `Retry-After` seconds (`60`).                                                     |
 
 The active key gets 60 requests per minute per instance. Rejected requests share a separate allowance of 600 per minute. Toggling access off and on keeps the current quota, and regenerating the key gives the new key a fresh quota.
