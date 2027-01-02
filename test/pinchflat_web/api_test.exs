@@ -20,13 +20,15 @@ defmodule PinchflatWeb.ApiTest do
 
     Repo.put_dynamic_repo(repo)
 
-    for file <- ~w(20270101000000_create_api_keys.exs 20270102000000_simplify_api_access.exs) do
+    for file <-
+          ~w(20270101000000_create_api_keys.exs 20270102000000_simplify_api_access.exs 20270103000000_add_library_reads.exs) do
       Code.require_file(file, "priv/repo/migrations")
     end
 
     migrations = [
       {20_270_101_000_000, Pinchflat.Repo.Migrations.CreateApiKeys},
-      {20_270_102_000_000, Pinchflat.Repo.Migrations.SimplifyApiAccess}
+      {20_270_102_000_000, Pinchflat.Repo.Migrations.SimplifyApiAccess},
+      {20_270_103_000_000, Pinchflat.Repo.Migrations.AddLibraryReads}
     ]
 
     migrate = fn direction ->
@@ -37,11 +39,139 @@ defmodule PinchflatWeb.ApiTest do
     Repo.query!("UPDATE api_access SET mode = 'on'")
     Repo.query!("INSERT INTO api_keys (id, name, digest) VALUES (randomblob(16), 'legacy', randomblob(32))")
     assert [20_270_102_000_000] = migrate.(:up)
-    assert %{mode: "off", key_digest: nil, generation: 0} = Key.load()
-    Repo.query!("UPDATE api_access SET mode = 'on', key_digest = randomblob(32), generation = 1")
+    assert Repo.query!("SELECT mode,key_digest,generation FROM api_access").rows == [["off", nil, 0]]
+    digest = :crypto.strong_rand_bytes(32)
+
+    for mode <- ["off", "on"] do
+      Repo.query!("UPDATE api_access SET mode = ?, key_digest = ?, generation = 1", [mode, digest])
+      assert [20_270_103_000_000] = migrate.(:up)
+      assert %{mode: ^mode, key_digest: ^digest, generation: 1, read_library: false} = Key.load()
+      assert [20_270_103_000_000] = migrate.(:down)
+    end
+
     assert [20_270_102_000_000] = migrate.(:down)
     assert Repo.query!("SELECT mode FROM api_access").rows == [["off"]]
     assert Repo.query!("SELECT count(*) FROM api_keys").rows == [[0]]
+  end
+
+  test "library reads require rotating the key and survive toggles and restart" do
+    boot()
+    {:ok, :token, old} = Access.generate()
+
+    for path <- ["/api/v1/sources", "/api/v1/sources/1", "/api/v1/profiles"] do
+      check(api_key_request(path, old), 403)
+      check(bearer_request(path, "invalid"), 401)
+    end
+
+    {:ok, :token, token} = Access.regenerate(1, true)
+    check(api_key_request("/api/v1/sources", old), 401)
+    Access.set_enabled(false)
+    check(api_key_request("/api/v1/sources", token), 404)
+    Access.set_enabled(true)
+    restart()
+    empty = %{"items" => [], "next_cursor" => nil}
+    assert check(bearer_request("/api/v1/sources", token), 200) == empty
+    {:ok, :token, restricted} = Access.regenerate(2)
+    check(api_key_request("/api/v1/sources", restricted), 403)
+    check(api_key_request(restricted), 200)
+  end
+
+  test "source and profile reads project public fields, counts and deletion visibility" do
+    boot()
+    {:ok, :token, token} = Access.generate(0, true)
+    s = Pinchflat.SourcesFixtures.source_fixture(%{custom_name: "My channel"})
+    profile = Repo.get!(Pinchflat.Profiles.MediaProfile, s.media_profile_id)
+    path = "/api/v1/sources/#{s.id}"
+
+    item = %{
+      "id" => s.id,
+      "name" => "My channel",
+      "profile_id" => profile.id,
+      "type" => "channel",
+      "download_media" => true
+    }
+
+    assert check(api_key_request("/api/v1/sources", token), 200) == %{"items" => [item], "next_cursor" => nil}
+    assert %{"items" => [%{"name" => _, "id" => _} = p]} = check(bearer_request("/api/v1/profiles", token), 200)
+    assert p == %{"id" => profile.id, "name" => profile.name}
+    assert check(api_key_request(path, token), 200)["stats"] == %{"indexed" => 0, "downloaded" => 0}
+    Pinchflat.MediaFixtures.media_item_fixture(%{source_id: s.id})
+    Pinchflat.MediaFixtures.media_item_fixture(%{source_id: s.id, media_filepath: nil})
+
+    assert check(api_key_request(path, token), 200) ==
+             Map.merge(item, %{
+               "index_frequency_minutes" => 60,
+               "last_indexed_at" => nil,
+               "min_duration_seconds" => nil,
+               "max_duration_seconds" => nil,
+               "stats" => %{"indexed" => 2, "downloaded" => 1}
+             })
+
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    Repo.update!(change(profile, marked_for_deletion_at: now))
+    check(api_key_request(path, token), 404)
+    assert check(api_key_request("/api/v1/sources", token), 200)["items"] == []
+    refute p in check(api_key_request("/api/v1/profiles", token), 200)["items"]
+    Repo.update!(change(Repo.reload!(profile), marked_for_deletion_at: nil))
+    Repo.update!(change(s, marked_for_deletion_at: now))
+    check(api_key_request(path, token), 404)
+  end
+
+  test "list queries use a single bounded page and the last returned id" do
+    boot()
+    {:ok, :token, token} = Access.generate(0, true)
+    [first, second, third] = for _ <- 1..3, do: Pinchflat.SourcesFixtures.source_fixture().id
+    ref = make_ref()
+    :ok = :telemetry.attach(ref, Repo.config()[:telemetry_prefix] ++ [:query], &__MODULE__.report_query/4, self())
+    on_exit(fn -> :telemetry.detach(ref) end)
+
+    assert %{"items" => [%{"id" => ^first}, %{"id" => ^second}], "next_cursor" => ^second} =
+             check(api_key_request("/api/v1/sources?limit=2", token), 200)
+
+    assert_received :sql
+    refute_received :sql
+
+    assert %{"items" => [%{"id" => ^third}], "next_cursor" => nil} =
+             check(api_key_request("/api/v1/sources?cursor=#{second}&limit=1", token), 200)
+
+    assert_received :sql
+    refute_received :sql
+  end
+
+  test "profiles default to 50 rows and share the status rate limit" do
+    boot()
+    {:ok, :token, token} = Access.generate(0, true)
+    for _ <- 1..51, do: Pinchflat.ProfilesFixtures.media_profile_fixture()
+    page = check(api_key_request("/api/v1/profiles", token), 200)
+    assert length(page["items"]) == 50
+    assert page["next_cursor"] == List.last(page["items"])["id"]
+    cursor = page["next_cursor"]
+    last = check(bearer_request("/api/v1/profiles?cursor=#{cursor}&limit=100", token), 200)
+    assert [%{"id" => id}] = last["items"]
+    assert id > cursor
+    assert last["next_cursor"] == nil
+    for _ <- 1..58, do: check(api_key_request(token), 200)
+    check(api_key_request("/api/v1/profiles", token), 429)
+    stop_supervised!(Access)
+    start_supervised!({Access, force_disable: "true"})
+    check(api_key_request("/api/v1/profiles", token), 404)
+  end
+
+  test "strict pagination and source IDs reject malformed and oversized input" do
+    boot()
+    {:ok, :token, token} = Access.generate(0, true)
+
+    for bad <- ["0", "01", "-1", "+1", "1a", "9223372036854775808", String.duplicate("1", 100)] do
+      check(api_key_request("/api/v1/sources/" <> bad, token), 400)
+      check(api_key_request("/api/v1/sources?cursor=" <> bad, token), 400)
+    end
+
+    for query <- ["limit=101", "limit=0", "limit=2&limit=1", "cursor=1&%63ursor=2", "limit=1&", "foo=1"] do
+      check(api_key_request("/api/v1/profiles?" <> query, token), 400)
+    end
+
+    check(api_key_request("/api/v1/sources/9223372036854775807", token), 404)
+    check(api_key_request("/api/v1/sources/1?limit=1", token), 400)
   end
 
   defp boot do
@@ -188,7 +318,7 @@ defmodule PinchflatWeb.ApiTest do
           @path <> ".json",
           @path <> "/",
           "/api/v1",
-          "/api/v1/sources"
+          "/api/v1/unknown"
         ] do
       check(api_key_request(path, token), 404)
     end
@@ -297,8 +427,12 @@ defmodule PinchflatWeb.ApiTest do
       digest = :crypto.hash(:sha256, token)
 
       Repo.put_dynamic_repo(repo)
-      Repo.query!("CREATE TABLE api_access (id INTEGER PRIMARY KEY, mode TEXT, key_digest BLOB, generation INTEGER)")
-      Repo.query!("INSERT INTO api_access VALUES (1, 'on', ?1, 1)", [digest])
+
+      Repo.query!(
+        "CREATE TABLE api_access (id INTEGER PRIMARY KEY, mode TEXT, key_digest BLOB, generation INTEGER, read_library INTEGER DEFAULT 0)"
+      )
+
+      Repo.query!("INSERT INTO api_access VALUES (1, 'on', ?1, 1, 0)", [digest])
       caller = self()
 
       {:ok, writer} = Exqlite.Sqlite3.open(Path.join(dir, "api.db"))

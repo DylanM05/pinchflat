@@ -43,7 +43,7 @@ defmodule PinchflatWeb.Api do
   defp authorize(conn, api_keys, auth, config) do
     case authenticate(api_keys, auth, config.digest) do
       :ok ->
-        if Access.allow?(config.counter, 60), do: dispatch(conn), else: throttled(conn)
+        if Access.allow?(config.counter, 60), do: dispatch(conn, config.read_library), else: throttled(conn)
 
       :unauthorized ->
         if Access.allow?(config.rejected, 600) do
@@ -71,7 +71,7 @@ defmodule PinchflatWeb.Api do
 
   defp verify_token(_, _), do: :unauthorized
 
-  defp dispatch(%{method: "GET", request_path: "/api/v1/status"} = conn) do
+  defp dispatch(%{method: "GET", request_path: "/api/v1/status"} = conn, _) do
     if conn.query_string != "" do
       error(conn, 400, "invalid_request")
     else
@@ -79,7 +79,16 @@ defmodule PinchflatWeb.Api do
     end
   end
 
-  defp dispatch(conn), do: error(conn, 404, "not_found")
+  defp dispatch(%{method: "GET", request_path: "/api/v1/" <> path} = conn, read_library) do
+    case PinchflatWeb.Api.Library.get(path, conn.query_string, read_library) do
+      {:ok, body} -> json(conn, 200, body)
+      :forbidden -> error(conn, 403, "forbidden")
+      :invalid -> error(conn, 400, "invalid_request")
+      :missing -> error(conn, 404, "not_found")
+    end
+  end
+
+  defp dispatch(conn, _), do: error(conn, 404, "not_found")
 
   defp error(conn, status, reason), do: json(conn, status, %{error: reason})
   defp json(conn, status, body), do: conn |> put_status(status) |> Phoenix.Controller.json(body) |> halt()

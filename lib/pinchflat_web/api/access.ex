@@ -20,12 +20,12 @@ defmodule PinchflatWeb.Api.Access do
     :exit, {:noproc, _} -> nil
   end
 
-  def generate(expected_generation \\ 0) do
-    issue(fn digest -> {:generate, digest, expected_generation} end)
+  def generate(expected_generation \\ 0, read_library \\ false) when is_boolean(read_library) do
+    issue(fn digest -> {:generate, digest, expected_generation, read_library} end)
   end
 
-  def regenerate(expected_generation) do
-    issue(fn digest -> {:regenerate, digest, expected_generation} end)
+  def regenerate(expected_generation, read_library \\ false) when is_boolean(read_library) do
+    issue(fn digest -> {:regenerate, digest, expected_generation, read_library} end)
   end
 
   def set_enabled(true), do: change({:mode, "on"})
@@ -83,6 +83,7 @@ defmodule PinchflatWeb.Api.Access do
 
     info = %{
       forced: state.forced,
+      read_library: state.read_library,
       enabled: state.mode == "on" and has_key,
       has_key: has_key,
       generation: state.generation
@@ -134,7 +135,12 @@ defmodule PinchflatWeb.Api.Access do
 
     if not state.forced and state.mode == "on" and not is_nil(state.key_digest) do
       counter = Map.fetch!(counters, state.key_digest)
-      :ets.insert(__MODULE__, {:config, %{digest: state.key_digest, counter: counter, rejected: state.rejected}})
+
+      :ets.insert(
+        __MODULE__,
+        {:config,
+         %{read_library: state.read_library, digest: state.key_digest, counter: counter, rejected: state.rejected}}
+      )
     else
       :ets.delete(__MODULE__, :config)
     end
