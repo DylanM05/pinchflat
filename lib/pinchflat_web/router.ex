@@ -16,17 +16,18 @@ defmodule PinchflatWeb.Router do
     plug :allow_iframe_embed
   end
 
-  pipeline :key_admin do
-    plug PinchflatWeb.Api.Admin
+  pipeline :api_settings do
+    plug :basic_auth
     plug :accepts, ["html"]
     plug :fetch_session
     plug :fetch_live_flash
-    plug :protect_from_forgery
     plug :put_root_layout, html: {PinchflatWeb.Layouts, :root}
+    plug :protect_from_forgery
+    plug :put_secure_browser_headers
   end
 
   scope "/settings/api-access", PinchflatWeb.Settings do
-    pipe_through :key_admin
+    pipe_through :api_settings
     get "/", ApiAccessController, :show
     post "/", ApiAccessController, :update, log: false
   end
