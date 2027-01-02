@@ -12,6 +12,36 @@ defmodule PinchflatWeb.Settings.SettingHTML do
 
   def setting_form(assigns)
 
+  attr :label, :string, required: true
+  attr :value, :string, required: true
+
+  def api_copy_field(assigns) do
+    ~H"""
+    <div x-data="{ copied: null, timer: null }" class="mt-3 flex flex-wrap items-center gap-2">
+      <input
+        readonly
+        autocomplete="off"
+        aria-label={@label}
+        value={@value}
+        x-ref="value"
+        class="min-w-0 flex-1 rounded-lg border border-stroke bg-gray-2 px-3 py-2 font-mono text-sm text-black dark:border-strokedark dark:bg-boxdark-2 dark:text-white"
+      />
+      <button
+        type="button"
+        class="rounded-lg border border-stroke bg-white px-4 py-2 text-sm font-semibold text-black hover:border-primary dark:border-strokedark dark:bg-boxdark dark:text-white"
+        @click="clearTimeout(timer); copied = await copyTextToClipboard($refs.value.value); if (copied) { timer = setTimeout(() => copied = null, 3000) } else { $refs.value.select() }"
+        aria-live="polite"
+        x-text="copied ? 'Copied' : 'Copy'"
+      >
+        Copy
+      </button>
+      <span x-cloak x-show="copied === false" role="alert" class="w-full text-sm text-red-600 dark:text-red-400">
+        Copy failed. Copy the selected text manually.
+      </span>
+    </div>
+    """
+  end
+
   def apprise_server_help do
     url = "https://github.com/caronc/apprise/wiki/URLBasics"
 

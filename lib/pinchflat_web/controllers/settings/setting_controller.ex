@@ -3,11 +3,24 @@ defmodule PinchflatWeb.Settings.SettingController do
 
   alias Pinchflat.Settings
 
+  plug :protect_settings when action in [:show, :update]
+
+  defp protect_settings(conn, _) do
+    conn
+    |> put_resp_header("x-frame-options", "DENY")
+    |> put_resp_header("content-security-policy", "frame-ancestors 'none'")
+    |> put_resp_header("cache-control", "no-store")
+  end
+
   def show(conn, _params) do
     setting = Settings.record()
     changeset = Settings.change_setting(setting)
 
-    render(conn, "show.html", changeset: changeset)
+    render(conn, "show.html",
+      changeset: changeset,
+      api_access: PinchflatWeb.Api.Access.safe_status(),
+      api_key: nil
+    )
   end
 
   def update(conn, %{"setting" => setting_params}) do
@@ -20,7 +33,11 @@ defmodule PinchflatWeb.Settings.SettingController do
         |> redirect(to: ~p"/settings")
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        render(conn, "show.html", changeset: changeset)
+        render(conn, "show.html",
+          changeset: changeset,
+          api_access: PinchflatWeb.Api.Access.safe_status(),
+          api_key: nil
+        )
     end
   end
 

@@ -11,19 +11,109 @@
   </div>
 </div>
 
-<section class="mt-6 rounded-lg border border-strokedark bg-boxdark p-6">
-  <h2 class="text-lg font-semibold text-white">API access</h2>
-  <%= if PinchflatWeb.Api.Admin.available?(@conn) do %>
-    <p class="mb-4 mt-1 text-sm">Connect an app or manage access to the status endpoint.</p>
-    <.link href={~p"/settings/api-access"} class="inline-block rounded-lg bg-primary px-4 py-2 font-semibold text-white">
-      Manage API keys
-    </.link>
-  <% else %>
-    <p class="mt-1 text-sm">
-      Set up a browser login and open Settings through the trusted HTTPS proxy to manage keys.
-      <.inline_link href="https://github.com/DylanM05/pinchflat-plus/blob/maintenance/baseline/docs/api.md">
-        Setup guide
-      </.inline_link>
+<section
+  :if={@api_access}
+  class="mt-6 rounded-sm border border-stroke bg-white px-5 py-5 shadow-default dark:border-strokedark dark:bg-boxdark sm:px-7.5"
+>
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h2 class="flex flex-wrap items-center gap-3 text-lg font-semibold text-black dark:text-white">
+        API Access
+        <span class={[
+          "rounded-full px-3 py-1 text-xs font-medium",
+          if(@api_access.enabled,
+            do: "bg-teal-500/10 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300",
+            else: "bg-gray-2 text-body dark:bg-meta-4 dark:text-bodydark"
+          )
+        ]}>
+          {if @api_access.enabled, do: "On", else: "Off"}
+        </span>
+        <span :if={@api_access.has_key} class="text-xs font-normal text-body dark:text-bodydark">
+          Key #{@api_access.generation}
+        </span>
+      </h2>
+    </div>
+
+    <p :if={@api_access.forced}>API_FORCE_DISABLE is set. Remove it and recreate the container to manage access.</p>
+    <div :if={!@api_access.forced} class="flex flex-wrap gap-3">
+      <%= if !@api_access.has_key do %>
+        <.form for={%{}} action={~p"/settings/api-access"} method="post">
+          <input type="hidden" name="action" value="generate" />
+          <input type="hidden" name="generation" value="0" />
+          <button
+            type="submit"
+            class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-opacity-90"
+          >
+            Generate API key
+          </button>
+        </.form>
+      <% else %>
+        <%= if @api_access.enabled do %>
+          <.form for={%{}} action={~p"/settings/api-access"} method="post">
+            <input type="hidden" name="action" value="disable" />
+            <button
+              type="submit"
+              data-confirm="Disable API access?"
+              class="rounded-lg border border-stroke px-4 py-2 text-sm font-semibold text-black hover:border-primary dark:border-strokedark dark:text-white"
+            >
+              Disable API
+            </button>
+          </.form>
+        <% else %>
+          <.form for={%{}} action={~p"/settings/api-access"} method="post">
+            <input type="hidden" name="action" value="enable" />
+            <button
+              type="submit"
+              class="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-opacity-90"
+            >
+              Enable API
+            </button>
+          </.form>
+        <% end %>
+
+        <.form for={%{}} action={~p"/settings/api-access"} method="post">
+          <input type="hidden" name="action" value="regenerate" />
+          <input type="hidden" name="generation" value={@api_access.generation} />
+          <button
+            type="submit"
+            data-confirm="Replace the API key? Any app using the current key will stop working."
+            class="rounded-lg border border-stroke px-4 py-2 text-sm font-semibold text-black hover:border-primary dark:border-strokedark dark:text-white"
+          >
+            Regenerate key
+          </button>
+        </.form>
+      <% end %>
+    </div>
+  </div>
+
+  <div
+    :if={@api_key}
+    class="mt-5 rounded-lg border border-teal-500/40 bg-teal-500/5 p-4 dark:border-teal-400 dark:bg-teal-400/5"
+    role="status"
+    x-data="{}"
+    @pagehide.window="$el.remove()"
+  >
+    <h3 class="font-semibold text-teal-800 dark:text-teal-300">Save your new API key</h3>
+    <p class="mt-1 text-sm text-black dark:text-bodydark">
+      This is the only time you'll see it.
     </p>
-  <% end %>
+    <.api_copy_field label="New API key" value={@api_key} />
+    <.link
+      href={~p"/settings"}
+      class="mt-3 inline-block text-sm font-semibold text-black hover:underline dark:text-white"
+    >
+      Done
+    </.link>
+  </div>
+
+  <p class="mt-4 text-sm text-body dark:text-bodydark">
+    Send <code>GET /api/v1/status</code>
+    with an <code>X-Api-Key</code>
+    header (never query params).
+    Anyone with access to Settings can replace this key. HTTP sends credentials in plain text.
+    Use HTTPS and protect the web UI outside a trusted network.
+    <.inline_link href="https://github.com/DylanM05/pinchflat-plus/blob/maintenance/baseline/docs/api.md">
+      API docs
+    </.inline_link>
+  </p>
 </section>
