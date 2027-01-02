@@ -95,6 +95,7 @@ defmodule PinchflatWeb.ApiAccessControllerTest do
     html = html_response(get(build_conn(), "/settings"), 200)
     assert html =~ "API Access"
     assert html =~ "Generate API key"
+    assert Floki.find(Floki.parse_document!(html), "input[name=read_queue]:not([checked])") != []
     assert Floki.find(Floki.parse_document!(html), "input[name=read_library]:not([checked])") != []
     assert html =~ "Off"
 
@@ -164,10 +165,16 @@ defmodule PinchflatWeb.ApiAccessControllerTest do
 
     # Valid regenerate reveals replacement once and invalidates previous key.
     {rotated, replacement} =
-      reveal(&build_conn/0, %{"action" => "regenerate", "generation" => "1", "read_library" => "true"})
+      reveal(&build_conn/0, %{
+        "action" => "regenerate",
+        "generation" => "1",
+        "read_library" => "true",
+        "read_queue" => "true"
+      })
 
     assert Access.status().read_library
-    assert rotated.resp_body =~ "Status, sources and profiles"
+    assert Access.status().read_queue
+    assert rotated.resp_body =~ "Status, sources, profiles and download queue"
     assert replacement != token
     refute rotated.resp_body =~ token
     assert %{enabled: true, generation: 2} = Access.status()
@@ -181,6 +188,7 @@ defmodule PinchflatWeb.ApiAccessControllerTest do
     # Regenerating while disabled keeps the API disabled.
     {_rotated_off, third} = reveal(&build_conn/0, %{"action" => "regenerate", "generation" => "2"})
     refute Access.status().read_library
+    refute Access.status().read_queue
     assert third != replacement
     assert %{enabled: false, has_key: true, generation: 3} = Access.status()
 

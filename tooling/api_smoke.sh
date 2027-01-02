@@ -131,12 +131,13 @@ check_status 401 "$app_url$path" "X-Api-Key: $key1" "Authorization: Bearer $key1
 check_status 400 "$app_url$path?unexpected=1" "X-Api-Key: $key1"
 check_status 404 "$app_url/API/v1/status" "X-Api-Key: $key1"
 check_status 404 "$app_url/api/v1/status/" "X-Api-Key: $key1"
+check_status 403 "$app_url/api/v1/queue" "X-Api-Key: $key1"
 check_status 403 "$app_url/api/v1/sources" "X-Api-Key: $key1"
 
 # Regenerate key: old returns 401, new returns 200.
 csrf=$(extract_csrf < "$tmp/after")
 curl -4fsS --noproxy 127.0.0.1 -c "$tmp/cookies" -b "$tmp/cookies" \
-  -d "_csrf_token=$csrf&action=regenerate&generation=1&read_library=true" "$app_url/settings/api-access" > "$tmp/reveal2"
+  -d "_csrf_token=$csrf&action=regenerate&generation=1&read_library=true&read_queue=true" "$app_url/settings/api-access" > "$tmp/reveal2"
 key2=$(extract_key < "$tmp/reveal2")
 test "${#key2}" = 64
 test "$key2" != "$key1"
@@ -144,9 +145,12 @@ test "$key2" != "$key1"
 check_status 401 "$app_url$path" "X-Api-Key: $key1"
 check_status 200 "$app_url$path" "X-Api-Key: $key2"
 
-for route in sources profiles; do
+for route in sources profiles queue; do
   check_status 200 "$app_url/api/v1/$route?limit=1" "X-Api-Key: $key2"
   python3 -c 'import json,sys; page=json.load(sys.stdin); assert len(page["items"]) <= 1 and "next_cursor" in page' < "$tmp/body"
+  if [[ $route = queue ]]; then
+    python3 -c 'import json,sys; assert "paused" in json.load(sys.stdin)' < "$tmp/body"
+  fi
 done
 check_status 404 "$app_url/api/v1/sources/1" "Authorization: Bearer $key2"
 

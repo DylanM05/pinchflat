@@ -2,7 +2,9 @@ defmodule Pinchflat.Downloading.DownloadQueue do
   @moduledoc "A paginated view of actual download jobs, independent of media eligibility."
   import Ecto.Query
 
+  alias Pinchflat.Media.MediaItem
   alias Pinchflat.Repo
+  alias Pinchflat.Sources.SourcesQuery
   alias Pinchflat.Tasks.Task
   alias Pinchflat.Utils.NumberUtils
   alias Pinchflat.Downloading.MediaDownloadWorker
@@ -37,6 +39,26 @@ defmodule Pinchflat.Downloading.DownloadQueue do
         select: 1
 
     from m in query, as: :media_item, where: not exists(active)
+  end
+
+  def api_query do
+    matching_task =
+      from t in Task,
+        where: t.job_id == parent_as(:job).id and t.media_item_id == parent_as(:media).id,
+        select: 1
+
+    from j in jobs(),
+      as: :job,
+      # SQLite needs the literal predicate to use the partial index for ordered seeks.
+      where: fragment("? IN ('available','scheduled','retryable','executing')", j.state),
+      join: m in MediaItem,
+      as: :media,
+      on: m.id == fragment("json_extract(?, '$.id')", j.args),
+      join: s in subquery(select(SourcesQuery.visible(""), [s], %{id: s.id})),
+      on: s.id == m.source_id,
+      where: fragment("json_type(?, '$.id') = 'integer'", j.args) and m.id > 0,
+      where: exists(matching_task),
+      select: %{id: j.id, media_id: m.id, source_id: s.id, title: m.title, state: j.state, scheduled_at: j.scheduled_at}
   end
 
   def snapshot(state, page) when state in @states do

@@ -29,9 +29,7 @@
           {if @api_access.enabled, do: "On", else: "Off"}
         </span>
         <span :if={@api_access.has_key} class="text-xs font-normal text-body dark:text-bodydark">
-          Key #{@api_access.generation} ? {if @api_access.read_library,
-            do: "Status, sources and profiles",
-            else: "Status only"}
+          Key #{@api_access.generation} ? {permissions(@api_access)}
         </span>
       </h2>
     </div>
@@ -41,7 +39,7 @@
       <%= if !@api_access.has_key do %>
         <.form for={%{}} action={~p"/settings/api-access"} method="post">
           <input type="hidden" name="action" value="generate" />
-          <.library_permission />
+          <.api_permissions />
           <input type="hidden" name="generation" value="0" />
           <button
             type="submit"
@@ -76,7 +74,7 @@
 
         <.form for={%{}} action={~p"/settings/api-access"} method="post">
           <input type="hidden" name="action" value="regenerate" />
-          <.library_permission />
+          <.api_permissions />
           <input type="hidden" name="generation" value={@api_access.generation} />
           <button
             type="submit"

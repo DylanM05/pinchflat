@@ -12,10 +12,18 @@ defmodule PinchflatWeb.Settings.SettingHTML do
 
   def setting_form(assigns)
 
-  def library_permission(assigns) do
+  defp permissions(%{read_library: true, read_queue: true}), do: "Status, sources, profiles and download queue"
+  defp permissions(%{read_library: true}), do: "Status, sources and profiles"
+  defp permissions(%{read_queue: true}), do: "Status and download queue"
+  defp permissions(_), do: "Status only"
+
+  def api_permissions(assigns) do
     ~H"""
     <label class="mr-3 inline-flex items-center gap-2 text-sm">
       <input type="checkbox" name="read_library" value="true" /> Allow the new key to read sources and profiles
+    </label>
+    <label class="mr-3 inline-flex items-center gap-2 text-sm">
+      <input type="checkbox" name="read_queue" value="true" /> Allow the new key to read the download queue
     </label>
     """
   end

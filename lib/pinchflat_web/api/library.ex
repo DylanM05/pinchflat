@@ -1,17 +1,27 @@
 defmodule PinchflatWeb.Api.Library do
-  @moduledoc "Read-only projections for sources and profiles."
+  @moduledoc "Read-only projections for sources, profiles and download jobs."
   import Ecto.Query
 
+  alias Pinchflat.Downloading.DownloadQueue
   alias Pinchflat.Media.MediaItem
   alias Pinchflat.Profiles.MediaProfile
   alias Pinchflat.Repo
   alias Pinchflat.Sources.SourcesQuery
 
-  def get(path, query, allowed) when path in ["sources", "profiles"] do
+  def get("queue", query, %{read_queue: true}) do
+    with {:ok, result} <- page("queue", query) do
+      queue = Oban.check_queue(queue: :media_fetching)
+      {:ok, Map.put(result, :paused, queue[:paused])}
+    end
+  end
+
+  def get("queue", _, _), do: :forbidden
+
+  def get(path, query, %{read_library: allowed}) when path in ["sources", "profiles"] do
     if allowed, do: page(path, query), else: :forbidden
   end
 
-  def get("sources/" <> id, query, allowed) do
+  def get("sources/" <> id, query, %{read_library: allowed}) do
     cond do
       String.contains?(id, "/") -> :missing
       not allowed -> :forbidden
@@ -56,6 +66,8 @@ defmodule PinchflatWeb.Api.Library do
   end
 
   defp page(_, _), do: :invalid
+
+  defp projection("queue"), do: DownloadQueue.api_query()
 
   defp projection("profiles") do
     from p in MediaProfile, where: is_nil(p.marked_for_deletion_at), select: %{id: p.id, name: p.name}

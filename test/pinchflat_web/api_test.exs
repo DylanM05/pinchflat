@@ -21,14 +21,15 @@ defmodule PinchflatWeb.ApiTest do
     Repo.put_dynamic_repo(repo)
 
     for file <-
-          ~w(20270101000000_create_api_keys.exs 20270102000000_simplify_api_access.exs 20270103000000_add_library_reads.exs) do
+          ~w(20270101000000_create_api_keys.exs 20270102000000_simplify_api_access.exs 20270103000000_add_library_reads.exs 20270104000000_add_queue_reads.exs) do
       Code.require_file(file, "priv/repo/migrations")
     end
 
     migrations = [
       {20_270_101_000_000, Pinchflat.Repo.Migrations.CreateApiKeys},
       {20_270_102_000_000, Pinchflat.Repo.Migrations.SimplifyApiAccess},
-      {20_270_103_000_000, Pinchflat.Repo.Migrations.AddLibraryReads}
+      {20_270_103_000_000, Pinchflat.Repo.Migrations.AddLibraryReads},
+      {20_270_104_000_000, Pinchflat.Repo.Migrations.AddQueueReads}
     ]
 
     migrate = fn direction ->
@@ -45,7 +46,12 @@ defmodule PinchflatWeb.ApiTest do
     for mode <- ["off", "on"] do
       Repo.query!("UPDATE api_access SET mode = ?, key_digest = ?, generation = 1", [mode, digest])
       assert [20_270_103_000_000] = migrate.(:up)
-      assert %{mode: ^mode, key_digest: ^digest, generation: 1, read_library: false} = Key.load()
+      assert Repo.query!("SELECT read_library FROM api_access").rows == [[0]]
+      Repo.query!("UPDATE api_access SET read_library = 1")
+      assert [20_270_104_000_000] = migrate.(:up)
+      assert %{mode: ^mode, key_digest: ^digest, generation: 1, read_library: true, read_queue: false} = Key.load()
+      assert [20_270_104_000_000] = migrate.(:down)
+      assert Repo.query!("SELECT read_library FROM api_access").rows == [[1]]
       assert [20_270_103_000_000] = migrate.(:down)
     end
 
@@ -63,7 +69,7 @@ defmodule PinchflatWeb.ApiTest do
       check(bearer_request(path, "invalid"), 401)
     end
 
-    {:ok, :token, token} = Access.regenerate(1, true)
+    {:ok, :token, token} = Access.regenerate(1, read_library: true)
     check(api_key_request("/api/v1/sources", old), 401)
     Access.set_enabled(false)
     check(api_key_request("/api/v1/sources", token), 404)
@@ -78,7 +84,7 @@ defmodule PinchflatWeb.ApiTest do
 
   test "source and profile reads project public fields, counts and deletion visibility" do
     boot()
-    {:ok, :token, token} = Access.generate(0, true)
+    {:ok, :token, token} = Access.generate(0, read_library: true)
     s = Pinchflat.SourcesFixtures.source_fixture(%{custom_name: "My channel"})
     profile = Repo.get!(Pinchflat.Profiles.MediaProfile, s.media_profile_id)
     path = "/api/v1/sources/#{s.id}"
@@ -119,7 +125,7 @@ defmodule PinchflatWeb.ApiTest do
 
   test "list queries use a single bounded page and the last returned id" do
     boot()
-    {:ok, :token, token} = Access.generate(0, true)
+    {:ok, :token, token} = Access.generate(0, read_library: true)
     [first, second, third] = for _ <- 1..3, do: Pinchflat.SourcesFixtures.source_fixture().id
     ref = make_ref()
     :ok = :telemetry.attach(ref, Repo.config()[:telemetry_prefix] ++ [:query], &__MODULE__.report_query/4, self())
@@ -140,7 +146,7 @@ defmodule PinchflatWeb.ApiTest do
 
   test "profiles default to 50 rows and share the status rate limit" do
     boot()
-    {:ok, :token, token} = Access.generate(0, true)
+    {:ok, :token, token} = Access.generate(0, read_library: true)
     for _ <- 1..51, do: Pinchflat.ProfilesFixtures.media_profile_fixture()
     page = check(api_key_request("/api/v1/profiles", token), 200)
     assert length(page["items"]) == 50
@@ -159,7 +165,7 @@ defmodule PinchflatWeb.ApiTest do
 
   test "strict pagination and source IDs reject malformed and oversized input" do
     boot()
-    {:ok, :token, token} = Access.generate(0, true)
+    {:ok, :token, token} = Access.generate(0, read_library: true)
 
     for bad <- ["0", "01", "-1", "+1", "1a", "9223372036854775808", String.duplicate("1", 100)] do
       check(api_key_request("/api/v1/sources/" <> bad, token), 400)
@@ -172,6 +178,139 @@ defmodule PinchflatWeb.ApiTest do
 
     check(api_key_request("/api/v1/sources/9223372036854775807", token), 404)
     check(api_key_request("/api/v1/sources/1?limit=1", token), 400)
+  end
+
+  @queue "/api/v1/queue"
+
+  test "queue access is independent and only changes with a new key" do
+    boot()
+    {:ok, :token, old} = Access.generate(0, read_library: true)
+    check(api_key_request(@queue, old), 403)
+    check(api_key_request(@queue, "bad"), 401)
+    {:ok, :token, token} = Access.regenerate(1, read_queue: true)
+    check(api_key_request(@queue, old), 401)
+    check(api_key_request("/api/v1/sources", token), 403)
+    Access.set_enabled(false)
+    check(api_key_request(@queue, token), 404)
+    Access.set_enabled(true)
+    restart()
+    assert check(bearer_request(@queue, token), 200) == %{"items" => [], "next_cursor" => nil, "paused" => nil}
+
+    for suffix <- ["?cursor=0", "?limit=101", "?limit=1&limit=2", "?state=available"] do
+      check(api_key_request(@queue <> suffix, token), 400)
+    end
+
+    check(api_key_request(@queue <> "/", token), 404)
+    check(%{api_key_request(@queue, token) | method: "POST"}, 404)
+    {:ok, :token, restricted} = Access.regenerate(2)
+    check(api_key_request(@queue, restricted), 403)
+  end
+
+  defmodule Producer do
+    @moduledoc false
+    use GenServer
+
+    def start_link(paused),
+      do: GenServer.start_link(__MODULE__, paused, name: Oban.Registry.via(Oban, {:producer, "media_fetching"}))
+
+    @impl true
+    def init(paused), do: {:ok, paused}
+    @impl true
+    def handle_call(:check, _, paused), do: {:reply, %{paused: paused}, paused}
+  end
+
+  test "queue reports local dispatch independently of the page" do
+    boot()
+    {:ok, :token, token} = Access.generate(0, read_queue: true)
+
+    for paused <- [true, false] do
+      start_supervised!({Producer, paused})
+      assert check(api_key_request(@queue, token), 200)["paused"] == paused
+      stop_supervised!(Producer)
+    end
+  end
+
+  defp download(media, changes) do
+    {:ok, task} =
+      Pinchflat.Downloading.MediaDownloadWorker.kickoff_with_task(media, %{force: true, private: "secret"},
+        unique: false
+      )
+
+    Repo.get!(Oban.Job, task.job_id) |> change(changes) |> Repo.update!()
+  end
+
+  test "queue pages return one row per job even with duplicate or conflicting tasks" do
+    boot()
+    {:ok, :token, token} = Access.generate(0, read_queue: true)
+    media = Pinchflat.MediaFixtures.media_item_fixture(title: "Video", media_filepath: nil)
+    other = Pinchflat.MediaFixtures.media_item_fixture()
+    mismatch = download(media, args: %{"id" => other.id})
+    download(media, args: %{"id" => true})
+    first = download(media, state: "executing")
+    second = download(media, priority: 5)
+
+    for id <- [other.id, media.id] do
+      Repo.insert!(%Pinchflat.Tasks.Task{job_id: first.id, media_item_id: id})
+    end
+
+    assert mismatch.id < first.id
+    ref = make_ref()
+    :ok = :telemetry.attach(ref, Repo.config()[:telemetry_prefix] ++ [:query], &__MODULE__.report_query/4, self())
+    on_exit(fn -> :telemetry.detach(ref) end)
+
+    item = %{
+      "id" => first.id,
+      "media_id" => media.id,
+      "source_id" => media.source_id,
+      "title" => "Video",
+      "state" => "executing",
+      "scheduled_at" => DateTime.to_iso8601(first.scheduled_at)
+    }
+
+    assert check(api_key_request(@queue <> "?limit=1", token), 200) == %{
+             "items" => [item],
+             "next_cursor" => first.id,
+             "paused" => nil
+           }
+
+    assert_received :sql
+    refute_received :sql
+    Pinchflat.Downloading.DownloadQueue.change_job("prioritize", second.id)
+    assert Repo.reload!(second).priority == 0
+    assert check(api_key_request(@queue <> "?limit=1", token), 200)["items"] == [item]
+    last = check(api_key_request(@queue <> "?cursor=#{first.id}&limit=1", token), 200)
+    assert last["next_cursor"] == nil
+    assert Enum.map(last["items"], & &1["id"]) == [second.id]
+  end
+
+  test "queue includes only active downloads for visible sources and profiles" do
+    boot()
+    {:ok, :token, token} = Access.generate(0, read_queue: true)
+    media = Pinchflat.MediaFixtures.media_item_fixture()
+
+    for changes <- [
+          [state: "completed"],
+          [state: "cancelled"],
+          [state: "discarded"],
+          [attempt: 2, max_attempts: 2],
+          [queue: "other"],
+          [worker: "Other"]
+        ] do
+      download(media, changes)
+    end
+
+    download(media, state: "scheduled")
+    download(media, state: "retryable")
+    items = fn -> check(api_key_request(@queue, token), 200)["items"] end
+    assert Enum.map(items.(), & &1["state"]) == ["scheduled", "retryable"]
+    source = Repo.get!(Pinchflat.Sources.Source, media.source_id)
+    profile = Repo.get!(Pinchflat.Profiles.MediaProfile, source.media_profile_id)
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    Repo.update!(change(profile, marked_for_deletion_at: now))
+    assert items.() == []
+    Repo.update!(change(Repo.reload!(profile), marked_for_deletion_at: nil))
+    Repo.update!(change(source, marked_for_deletion_at: now))
+    assert items.() == []
   end
 
   defp boot do
@@ -429,10 +568,10 @@ defmodule PinchflatWeb.ApiTest do
       Repo.put_dynamic_repo(repo)
 
       Repo.query!(
-        "CREATE TABLE api_access (id INTEGER PRIMARY KEY, mode TEXT, key_digest BLOB, generation INTEGER, read_library INTEGER DEFAULT 0)"
+        "CREATE TABLE api_access (id INTEGER PRIMARY KEY, mode TEXT, key_digest BLOB, generation INTEGER, read_library INTEGER DEFAULT 0, read_queue INTEGER DEFAULT 0)"
       )
 
-      Repo.query!("INSERT INTO api_access VALUES (1, 'on', ?1, 1, 0)", [digest])
+      Repo.query!("INSERT INTO api_access VALUES (1, 'on', ?1, 1, 0, 0)", [digest])
       caller = self()
 
       {:ok, writer} = Exqlite.Sqlite3.open(Path.join(dir, "api.db"))

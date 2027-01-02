@@ -20,12 +20,16 @@ defmodule PinchflatWeb.Api.Access do
     :exit, {:noproc, _} -> nil
   end
 
-  def generate(expected_generation \\ 0, read_library \\ false) when is_boolean(read_library) do
-    issue(fn digest -> {:generate, digest, expected_generation, read_library} end)
+  def generate(expected_generation \\ 0, permissions \\ []) do
+    issue(fn digest -> {:generate, digest, expected_generation, grants(permissions)} end)
   end
 
-  def regenerate(expected_generation, read_library \\ false) when is_boolean(read_library) do
-    issue(fn digest -> {:regenerate, digest, expected_generation, read_library} end)
+  def regenerate(expected_generation, permissions \\ []) do
+    issue(fn digest -> {:regenerate, digest, expected_generation, grants(permissions)} end)
+  end
+
+  defp grants(opts) do
+    %{read_library: opts[:read_library] == true, read_queue: opts[:read_queue] == true}
   end
 
   def set_enabled(true), do: change({:mode, "on"})
@@ -84,6 +88,7 @@ defmodule PinchflatWeb.Api.Access do
     info = %{
       forced: state.forced,
       read_library: state.read_library,
+      read_queue: state.read_queue,
       enabled: state.mode == "on" and has_key,
       has_key: has_key,
       generation: state.generation
@@ -139,7 +144,13 @@ defmodule PinchflatWeb.Api.Access do
       :ets.insert(
         __MODULE__,
         {:config,
-         %{read_library: state.read_library, digest: state.key_digest, counter: counter, rejected: state.rejected}}
+         %{
+           read_library: state.read_library,
+           read_queue: state.read_queue,
+           digest: state.key_digest,
+           counter: counter,
+           rejected: state.rejected
+         }}
       )
     else
       :ets.delete(__MODULE__, :config)

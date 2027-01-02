@@ -43,7 +43,7 @@ defmodule PinchflatWeb.Api do
   defp authorize(conn, api_keys, auth, config) do
     case authenticate(api_keys, auth, config.digest) do
       :ok ->
-        if Access.allow?(config.counter, 60), do: dispatch(conn, config.read_library), else: throttled(conn)
+        if Access.allow?(config.counter, 60), do: dispatch(conn, config), else: throttled(conn)
 
       :unauthorized ->
         if Access.allow?(config.rejected, 600) do
@@ -79,8 +79,8 @@ defmodule PinchflatWeb.Api do
     end
   end
 
-  defp dispatch(%{method: "GET", request_path: "/api/v1/" <> path} = conn, read_library) do
-    case PinchflatWeb.Api.Library.get(path, conn.query_string, read_library) do
+  defp dispatch(%{method: "GET", request_path: "/api/v1/" <> path} = conn, config) do
+    case PinchflatWeb.Api.Library.get(path, conn.query_string, config) do
       {:ok, body} -> json(conn, 200, body)
       :forbidden -> error(conn, 403, "forbidden")
       :invalid -> error(conn, 400, "invalid_request")

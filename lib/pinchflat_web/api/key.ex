@@ -7,6 +7,7 @@ defmodule PinchflatWeb.Api.Key do
 
   schema "api_access" do
     field :read_library, :boolean, default: false
+    field :read_queue, :boolean, default: false
     field :mode, :string
     field :key_digest, :binary, redact: true
     field :generation, :integer, default: 0
@@ -27,10 +28,16 @@ defmodule PinchflatWeb.Api.Key do
           "off"
       end
 
-    %{mode: mode, key_digest: row.key_digest, generation: row.generation, read_library: row.read_library}
+    %{
+      mode: mode,
+      key_digest: row.key_digest,
+      generation: row.generation,
+      read_library: row.read_library,
+      read_queue: row.read_queue
+    }
   end
 
-  def apply_change({:generate, digest, 0, read_library}, state) do
+  def apply_change({:generate, digest, 0, grants}, state) do
     cond do
       not is_nil(state.key_digest) ->
         {:error, :already_exists}
@@ -40,7 +47,16 @@ defmodule PinchflatWeb.Api.Key do
 
       true ->
         from(a in __MODULE__, where: a.id == 1 and a.generation == 0 and is_nil(a.key_digest))
-        |> Repo.update_all([set: [read_library: read_library, key_digest: digest, generation: 1, mode: "on"]],
+        |> Repo.update_all(
+          [
+            set: [
+              read_library: grants.read_library,
+              read_queue: grants.read_queue,
+              key_digest: digest,
+              generation: 1,
+              mode: "on"
+            ]
+          ],
           log: false
         )
         |> result(:generated)
@@ -49,10 +65,16 @@ defmodule PinchflatWeb.Api.Key do
 
   def apply_change({:generate, _, _, _}, _), do: {:error, :stale}
 
-  def apply_change({:regenerate, digest, expected_gen, read_library}, _)
+  def apply_change({:regenerate, digest, expected_gen, grants}, _)
       when is_integer(expected_gen) and expected_gen in 1..2_147_483_647 do
     from(a in __MODULE__, where: a.id == 1 and a.generation == ^expected_gen and not is_nil(a.key_digest))
-    |> Repo.update_all([set: [read_library: read_library, key_digest: digest], inc: [generation: 1]], log: false)
+    |> Repo.update_all(
+      [
+        set: [read_library: grants.read_library, read_queue: grants.read_queue, key_digest: digest],
+        inc: [generation: 1]
+      ],
+      log: false
+    )
     |> result(:regenerated)
   end
 
