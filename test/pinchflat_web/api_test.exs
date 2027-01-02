@@ -277,6 +277,7 @@ defmodule PinchflatWeb.ApiTest do
     refute_received :sql
     Pinchflat.Downloading.DownloadQueue.change_job("prioritize", second.id)
     assert Repo.reload!(second).priority == 0
+    assert check(api_key_request(@queue <> "?limit=1", token), 200)["items"] == [item]
     last = check(api_key_request(@queue <> "?cursor=#{first.id}&limit=1", token), 200)
     assert last["next_cursor"] == nil
     assert Enum.map(last["items"], & &1["id"]) == [second.id]

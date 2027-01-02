@@ -98,7 +98,7 @@ For example, `GET /api/v1/queue?limit=1` might return
 ```
 
 - `id` identifies the job. Two jobs can download the same video. `media_id` and `source_id` are local database IDs. `scheduled_at` is the scheduled time in UTC.
-- Jobs can be `available`, `executing`, `scheduled` or `retryable`. The list skips exhausted waiting jobs, jobs without a matching task and video, and sources or profiles marked for deletion.
+- Jobs can be `available`, `executing`, `scheduled` or `retryable`. The list skips `available` jobs that have used all their attempts, jobs without a matching task and video, and sources or profiles marked for deletion.
 - `paused` tells you whether the local worker queue has paused starting new downloads. Changes can take a moment to show up. Running jobs can continue. If the dispatcher is unavailable, this value is `null`, even on an empty page.
 
 Use the same pagination rules as sources and profiles (50 jobs by default, 100 max). For the next page, request `/api/v1/queue?limit=1&cursor=318`. Stop when `next_cursor` is `null`. Pages show live jobs in ascending job ID order, regardless of priority. Jobs can enter or leave between requests.
