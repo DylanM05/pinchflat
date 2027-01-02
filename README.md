@@ -40,7 +40,7 @@ If you're running low on RAM, you can [set separate yt-dlp limits for downloads 
 
 ## Checking the API
 
-If you just want to see if the container is running, use `/healthcheck`. To check that a client can connect and authenticate, use [`GET /api/v1/status`](docs/api.md). The REST API is off by default. [Upgrading from multiple keys](docs/api.md#upgrading-from-multiple-keys) resets API access and removes existing keys. Generate a key in **Config > Settings** under **API Access**. Leave it set to status only or opt in to [reading sources and profiles](docs/api.md#sources-and-profiles). You don't need a YouTube API key for it.
+If you just want to see if the container is running, use `/healthcheck`. To check that a client can connect and authenticate, use [`GET /api/v1/status`](docs/api.md). The REST API is off by default. [Upgrading from multiple keys](docs/api.md#upgrading-from-multiple-keys) resets API access and removes existing keys. Generate a key in **Config > Settings** under **API Access**. Leave it set to status only or opt in to [reading sources and profiles](docs/api.md#sources-and-profiles), [checking the download queue](docs/api.md#download-queue), or both. You don't need a YouTube API key for it.
 
 ## Discord notifications
 

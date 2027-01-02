@@ -2,7 +2,7 @@
 
 The API is off by default. Use `GET /api/v1/status` to check that Pinchflat+ is responding and your key works. It returns `{"status":"ok","api_version":1}`. Your browser login and podcast links don't grant API access.
 
-Existing keys keep their status access when you upgrade. You can also issue a key that reads sources and profiles. For a container health check, use `/healthcheck` instead.
+If you're already using a single key, upgrading keeps its permissions. Queue access starts off. For a container health check, use `/healthcheck` instead.
 
 ## Upgrading from multiple keys
 
@@ -14,10 +14,10 @@ Rolling back the migration leaves access off and recreates an empty key list. To
 
 Open **Config > Settings** and scroll to **API Access**. There's one API key per instance, and you don't need any extra environment variables for localhost, LAN, Tailscale, Docker networks, or reverse proxies.
 
-1. Leave the checkbox unchecked for status only. To read library details, select **Allow the new key to read sources and profiles**. Click **Generate API key**. This creates the key and turns API access on.
+1. Leave both boxes unchecked for status only. You can allow the new key to read sources and profiles, the download queue, or both. Click **Generate API key**. This creates the key and turns API access on.
 2. Copy the key into your client's secret store before leaving the page. Pinchflat+ only stores its SHA-256 digest in SQLite, so you'll only see the plaintext key once.
 3. Use **Disable API** or **Enable API** to pause or resume access without replacing the key.
-4. To change permissions, choose access for the new key and click **Regenerate key**. Leaving the box unchecked creates a status-only key. Disabling and enabling access keeps the current permissions. Any app using the old key stops working. If you regenerate while the API is off, it stays off until you enable it.
+4. To change permissions, choose access for the new key and click **Regenerate key**. The boxes start unchecked each time. Select every permission you want to keep. Settings shows what the current key can read next to its number. Disabling and enabling access keeps the current permissions. Any app using the old key stops working. If you regenerate while the API is off, it stays off until you enable it.
 
 Anyone who can open Settings can replace the key. Set `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` to protect the UI. Plain HTTP sends keys and passwords unencrypted. Use HTTPS outside trusted networks and keep credentials out of proxy logs.
 
@@ -68,6 +68,41 @@ Request `/api/v1/sources?limit=1&cursor=42` for the next page. The cursor is the
 
 Use plain positive decimal IDs and cursors up to 9223372036854775807, without leading zeros. The limit is 1 to 100. Only lists accept query parameters. Keep the query within 64 bytes and avoid repeated or encoded parameters.
 
+## Download queue
+
+Select **Allow the new key to read the download queue** when generating or replacing your key. This lets a dashboard show active downloads without giving it access to the sources and profiles endpoints.
+
+```bash
+read -rsp 'API key: ' key; echo
+printf 'X-Api-Key: %s\n' "$key" | curl --fail-with-body --header @- 'http://127.0.0.1:8945/api/v1/queue?limit=1'
+unset key
+```
+
+For example, `GET /api/v1/queue?limit=1` might return
+
+```json
+{
+  "items": [
+    {
+      "id": 318,
+      "media_id": 97,
+      "source_id": 42,
+      "title": "Building a home server",
+      "state": "executing",
+      "scheduled_at": "2027-01-01T12:00:00Z"
+    }
+  ],
+  "next_cursor": 318,
+  "paused": false
+}
+```
+
+- `id` identifies the job. Two jobs can download the same video. `media_id` and `source_id` are local database IDs. `scheduled_at` is the scheduled time in UTC.
+- Jobs can be `available`, `executing`, `scheduled` or `retryable`. The list skips exhausted waiting jobs, jobs without a matching task and video, and sources or profiles marked for deletion.
+- `paused` tells you whether the local worker queue has paused starting new downloads. Changes can take a moment to show up. Running jobs can continue. If the dispatcher is unavailable, this value is `null`, even on an empty page.
+
+Use the same pagination rules as sources and profiles (50 jobs by default, 100 max). For the next page, request `/api/v1/queue?limit=1&cursor=318`. Stop when `next_cursor` is `null`. Pages show live jobs in ascending job ID order, regardless of priority. Jobs can enter or leave between requests.
+
 ## Response codes and rate limits
 
 | Response | Meaning                                                                                                        |
@@ -75,7 +110,7 @@ Use plain positive decimal IDs and cursors up to 9223372036854775807, without le
 | `200`    | Success. See the response for each route above.                                                                |
 | `400`    | Invalid source ID or query parameters.                                                                         |
 | `401`    | Missing, invalid, duplicate, or conflicting credentials. Returns `WWW-Authenticate: Bearer realm="pinchflat"`. |
-| `403`    | This key only has status access.                                                                               |
+| `403`    | This key lacks permission for the requested route.                                                             |
 | `404`    | API access is off, the route is unknown, or the source is missing.                                             |
 | `429`    | Rate limit reached. Wait for `Retry-After` seconds (`60`).                                                     |
 
@@ -95,4 +130,4 @@ docker compose exec pinchflat /app/bin/pinchflat rpc 'IO.inspect(PinchflatWeb.Ap
 
 ## Smoke test
 
-To test the setup locally, run `bash tooling/api_smoke.sh` from the repo root on Linux with Docker, OpenSSL, Python 3, and curl installed. It builds the release and exercises default access, Basic Auth, a sibling container, a Caddy reverse proxy, key regeneration, persistence across restarts, and log redaction.
+To test the setup locally, run `bash tooling/api_smoke.sh` from the repo root on Linux with Docker, OpenSSL, Python 3, and curl installed. It builds the release and exercises default access, Basic Auth, a sibling container, a Caddy reverse proxy, key regeneration, library and queue permissions, persistence across restarts, and log redaction.

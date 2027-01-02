@@ -18,7 +18,7 @@ If you serve the app under a prefix such as `/pinchflat`, set `BASE_ROUTE_PATH` 
 
 ## REST API
 
-The REST API is off by default. Open **Config > Settings** and use **API Access** to generate, enable, disable, or regenerate the instance API key. Existing keys stay status-only. To read sources and profiles, select that permission when you generate or replace the key. See the [API guide](api.md) for request headers, rate limits, upgrade steps and emergency disable instructions (`API_FORCE_DISABLE=true`). The browser login above and the YouTube key for Fast Indexing are separate.
+The REST API is off by default. Open **Config > Settings** and use **API Access** to generate, enable, disable, or regenerate the instance API key. Existing single keys keep their permissions. To read [the download queue](api.md#download-queue) or sources and profiles, select each permission you want when you generate or replace the key. See the [API guide](api.md) for request headers, rate limits, upgrade steps and emergency disable instructions (`API_FORCE_DISABLE=true`). The browser login above and the YouTube key for Fast Indexing are separate.
 
 ## Environment variables
 

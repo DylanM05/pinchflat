@@ -9,6 +9,8 @@ on:
       - 'lib/pinchflat_web/api/**'
       - 'lib/pinchflat_web/endpoint.ex'
       - 'lib/pinchflat/application.ex'
+      - 'lib/pinchflat/downloading/download_queue.ex'
+      - 'priv/repo/migrations/*'
       - 'docs/api.md'
       - 'docker/selfhosted.Dockerfile'
       - 'tooling/api_smoke.sh'
